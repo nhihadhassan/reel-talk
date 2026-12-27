@@ -1,9 +1,10 @@
 import 'server-only';
 
-import { and, asc, eq, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, lt, or, sql } from 'drizzle-orm';
 
 import { db, type DbOrTx } from '@/server/db';
 import { clubMembers, emailDeliveries, users } from '@/server/db/schema';
+import { NEW_ACCOUNTS_FROM } from '@/server/sign-ups';
 
 import { renderTemplate, type TemplateName } from './templates';
 import { mailTransport } from './transport';
@@ -76,6 +77,8 @@ export async function queueClubEmail(
         sql`${users.deletedAt} is null`,
         sql`${users.suspendedAt} is null`,
         sql`${users.email} not like '%@nitrate.invalid'`,
+        // Nobody gets club mail because somebody else typed their address.
+        or(isNotNull(users.emailVerifiedAt), lt(users.createdAt, NEW_ACCOUNTS_FROM)),
       ),
     );
 

@@ -73,11 +73,20 @@ export default function PrivacyPage() {
 
       <h2>Deleting your account</h2>
       <p>
-        You can delete your account from account settings. This removes your name, photo, bio, email
-        and username from your profile, ends every session, and makes your profile inaccessible. It
-        does not erase what you wrote: your diary entries, ratings, reviews, lists and club messages
-        stay in our database under a &ldquo;Deleted account&rdquo; name. To have those erased too,
-        email us before you delete your account, so we can confirm which account is yours.
+        You can delete your account from account settings. This straight away erases your profile,
+        email, diary, ratings, reviews, lists, comments, club messages, pictures, follows and
+        notifications, and ends every session. Clubs you own pass to another member, or close if
+        nobody is left.
+      </p>
+      <p>
+        Three things stay, without your name or email: your picks, votes, attendance and scores in
+        past club rounds, shown as &ldquo;Deleted account&rdquo;; reports, including a copy of
+        anything that was reported; and our record of moderation decisions. A backup copy may
+        hold older data until it is replaced.
+      </p>
+      <p>
+        Accounts deleted before 28 December 2026 kept their reviews and messages under that name.
+        If one was yours, email us and we will erase them.
       </p>
 
       <h2>Your rights</h2>

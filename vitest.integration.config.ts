@@ -22,6 +22,6 @@ export default defineConfig({
     testTimeout: 60_000,
     hookTimeout: 60_000,
     fileParallelism: false,
-    include: ['src/server/integration.test.ts', 'src/server/safety.integration.test.ts'],
+    include: ['src/server/integration.test.ts', 'src/server/*.integration.test.ts'],
   },
 });

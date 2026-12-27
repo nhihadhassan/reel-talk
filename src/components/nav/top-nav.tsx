@@ -21,6 +21,7 @@ export type NavUser = {
   avatarAssetId: string | null;
   role: 'member' | 'moderator' | 'admin';
   onboarded: boolean;
+  emailConfirmed: boolean;
 };
 
 const LINKS = [

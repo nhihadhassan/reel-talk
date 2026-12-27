@@ -17,6 +17,8 @@ function required(name: string): string {
   return value;
 }
 
+const DEFAULT_SIGNUP_LIMIT = 10;
+
 export const env = {
   get databaseUrl() {
     return required('DATABASE_URL');
@@ -37,6 +39,15 @@ export const env = {
     // Reads the brand rather than repeating it, so a rename cannot leave a
     // stale name on the one string recipients see before they open anything.
     return process.env.EMAIL_FROM?.trim() || `${BRAND.short} <onboarding@resend.dev>`;
+  },
+  /** `SIGNUPS_CLOSED=true` stops new accounts. Existing members are unaffected. */
+  get signUpsClosed() {
+    return process.env.SIGNUPS_CLOSED?.trim().toLowerCase() === 'true';
+  },
+  /** How many new accounts may be created, on top of the members from before the limit. */
+  get signUpLimit() {
+    const limit = Number(process.env.SIGNUP_LIMIT?.trim() || DEFAULT_SIGNUP_LIMIT);
+    return Number.isInteger(limit) && limit >= 0 ? limit : DEFAULT_SIGNUP_LIMIT;
   },
   get cronSecret() {
     return process.env.CRON_SECRET?.trim() || null;

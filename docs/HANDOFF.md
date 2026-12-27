@@ -48,6 +48,8 @@ catalogue; real personal and club workflows require a database.
 | `MOVIE_PROVIDER` | `tmdb` or `offline`; otherwise inferred from the TMDB key |
 | `RESEND_API_KEY` | Optional real email transport; without it mail is logged by console transport |
 | `EMAIL_FROM` | Sender name/address; verify the domain with the email provider |
+| `SIGNUPS_CLOSED` | `true` stops new accounts; takes effect on the next deployment |
+| `SIGNUP_LIMIT` | New accounts allowed on top of the original members; default 10 |
 | `CRON_SECRET` | Bearer secret; production cron fails closed when missing |
 | `NEXT_PUBLIC_SITE_URL` | Canonical origin for invites, metadata and outgoing links; set explicitly |
 | `TEST_DATABASE_URL` | Distinct disposable database for opt-in integration tests |
@@ -80,6 +82,7 @@ The ordered migration journal currently includes:
 | `0015_round_theme` | Optional per-round theme metadata |
 | `0016_club_wheel_overrides` | Manager pool/result attribution and result mode |
 | `0017_club_discussion_experience` | Review posts and GIF URLs |
+| `0018_email_confirmation` | When a member confirmed their email. Apply before deploying the code that reads it |
 
 Use the repository's canonical names and `drizzle/meta/_journal.json`. Older
 local files named `0015_club_wheel_overrides` and

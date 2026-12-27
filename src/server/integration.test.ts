@@ -149,6 +149,7 @@ async function makeUser(name: string): Promise<User> {
       username: `${name}_${tag}`,
       displayName: name,
       passwordHash: 'test',
+      emailVerifiedAt: new Date(),
     })
     .returning();
   created.userIds.push(user.id);

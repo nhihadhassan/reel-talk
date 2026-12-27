@@ -25,6 +25,17 @@ export function AppShell({
       </Link>
 
       <TopNav user={user} unreadCount={unreadCount} />
+      {user && !user.emailConfirmed ? (
+        <p className="border-b border-line bg-surface px-4 text-center text-sm text-muted">
+          <Link
+            href="/settings/account"
+            prefetch={false}
+            className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-ember-soft"
+          >
+            Confirm your email to keep your account safe
+          </Link>
+        </p>
+      ) : null}
 
       <main id="main" className="flex-1 md:pb-16">
         <MotionOrchestrator>{children}</MotionOrchestrator>

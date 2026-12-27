@@ -123,6 +123,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                     avatarAssetId: user.avatarAssetId,
                     role: user.role,
                     onboarded: Boolean(user.onboardingCompletedAt),
+                    emailConfirmed: Boolean(user.emailVerifiedAt),
                   }
                 : null
             }

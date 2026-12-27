@@ -61,7 +61,7 @@ src/components/   Shared UI and interactive workflows
 src/server/       Services, actions, auth, privacy, providers, email and import
 src/server/db/    63 tables in the dedicated nitrate schema
 src/lib/          Shared helpers, pure domain logic and brand configuration
-drizzle/          Ordered SQL migrations and metadata, 0000 through 0017
+drizzle/          Ordered SQL migrations and metadata, 0000 through 0018
 scripts/          Deliberate migration and local storage commands
 test/             Test guards and storage safety tests
 ```

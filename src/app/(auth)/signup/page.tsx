@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { SignupForm } from '@/components/auth/signup-form';
 import { loginHref } from '@/lib/links';
 import { getCurrentUser } from '@/server/auth/session';
+import { getSignUpState } from '@/server/sign-ups';
 import { getClubPreviewByInvite } from '@/server/services/clubs';
 
 export const metadata: Metadata = { title: 'Create your account' };
@@ -19,7 +20,10 @@ export default async function SignupPage({
   if (user) redirect('/');
 
   const { invite, next } = await searchParams;
-  const club = invite ? await getClubPreviewByInvite(invite) : null;
+  const [club, signUps] = await Promise.all([
+    invite ? getClubPreviewByInvite(invite) : null,
+    getSignUpState(),
+  ]);
 
   return (
     <div>
@@ -39,7 +43,13 @@ export default async function SignupPage({
       </p>
 
       <div className="mt-7">
-        <SignupForm inviteCode={invite} next={next} />
+        {signUps.open ? (
+          <SignupForm inviteCode={invite} next={next} />
+        ) : (
+          <p role="status" className="rounded-lg border border-line bg-surface px-4 py-5 text-center text-sm leading-relaxed text-muted">
+            {signUps.message} Existing members can still sign in.
+          </p>
+        )}
       </div>
 
       <p className="mt-6 text-center text-sm text-muted">
