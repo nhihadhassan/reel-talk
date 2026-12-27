@@ -9,8 +9,9 @@ import { after } from 'next/server';
 import { z } from 'zod';
 import { safeUsername } from '@/lib/community-safety';
 
+import { fieldErrors, passwordSchema } from '@/server/actions/account-input';
 import { track } from '@/server/analytics';
-import { fakeVerify, hashPassword, verifyPassword } from '@/server/auth/password';
+import { fakeVerify, hashPassword, hasOldPasswordFormat, verifyPassword } from '@/server/auth/password';
 import { createResetToken, resetTokenUserId, verifyResetToken } from '@/server/auth/reset-token';
 import {
   createSession,
@@ -20,11 +21,14 @@ import {
 } from '@/server/auth/session';
 import { db } from '@/server/db';
 import { sessions, users } from '@/server/db/schema';
+import { sendEmailLink } from '@/server/auth/email-link';
 import { passwordResetEmail } from '@/server/email/templates';
 import { mailTransport } from '@/server/email/transport';
-import { actionGuard, RateLimitError, ValidationError, type ActionResult } from '@/server/errors';
+import { actionGuard, ConflictError, RateLimitError, ValidationError, type ActionResult } from '@/server/errors';
 import { clearRateLimit, consumeRateLimit } from '@/server/rate-limit';
 import { visitorKey } from '@/server/request-ip';
+import { deleteAccount } from '@/server/services/account-deletion';
+import { claimSignUpPlace, getSignUpState } from '@/server/sign-ups';
 
 const RESERVED_USERNAMES = new Set([
   'admin',
@@ -68,11 +72,6 @@ const usernameSchema = z
   .regex(/^[a-zA-Z0-9_]+$/, 'Letters, numbers and underscores only.')
   .refine((value) => !RESERVED_USERNAMES.has(value.toLowerCase()) && safeUsername(value), 'That username is reserved.');
 
-const passwordSchema = z
-  .string()
-  .min(10, 'Use at least 10 characters.')
-  .max(200, 'That is longer than we can store.');
-
 const signupSchema = z.object({
   email: z.string().trim().email('Enter a valid email address.').max(254),
   username: usernameSchema,
@@ -80,15 +79,6 @@ const signupSchema = z.object({
   password: passwordSchema,
   inviteCode: z.string().trim().optional(),
 });
-
-function fieldErrors(error: z.ZodError): Record<string, string> {
-  const fields: Record<string, string> = {};
-  for (const issue of error.issues) {
-    const key = issue.path[0];
-    if (typeof key === 'string' && !fields[key]) fields[key] = issue.message;
-  }
-  return fields;
-}
 
 export async function signupAction(input: unknown): Promise<ActionResult<{ next: string }>> {
   return actionGuard(async () => {
@@ -99,6 +89,8 @@ export async function signupAction(input: unknown): Promise<ActionResult<{ next:
     const { email, username, displayName, password, inviteCode } = parsed.data;
 
     await consumeRateLimit('signup', visitorKey(await headers()));
+    const signUps = await getSignUpState();
+    if (!signUps.open) throw new ConflictError(signUps.message);
 
     const existing = await db
       .select({ id: users.id, email: users.email, username: users.username })
@@ -117,10 +109,15 @@ export async function signupAction(input: unknown): Promise<ActionResult<{ next:
     }
 
     const passwordHash = await hashPassword(password);
-    const [user] = await db
-      .insert(users)
-      .values({ email, username, displayName, passwordHash })
-      .returning();
+    const user = await db.transaction(async (tx) => {
+      await claimSignUpPlace(tx);
+      const [row] = await tx
+        .insert(users)
+        .values({ email, username, displayName, passwordHash })
+        .returning();
+      return row!;
+    });
+    after(() => sendEmailLink(user, user.email));
 
     await createSession(user.id, (await headers()).get('user-agent'));
     await track('signup', user.id, { hasInvite: Boolean(inviteCode) });
@@ -178,6 +175,12 @@ export async function loginAction(input: unknown): Promise<ActionResult<{ next: 
     }
 
     await clearRateLimit('login_account', account);
+    if (hasOldPasswordFormat(user.passwordHash)) {
+      await db
+        .update(users)
+        .set({ passwordHash: await hashPassword(password) })
+        .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)));
+    }
     await createSession(user.id, (await headers()).get('user-agent'));
     return { next: user.onboardingCompletedAt ? '/' : '/onboarding' };
   });
@@ -260,7 +263,8 @@ export async function resetPasswordAction(input: unknown): Promise<ActionResult<
       // Matching the old hash lets only one of two simultaneous uses win.
       const rows = await tx
         .update(users)
-        .set({ passwordHash })
+        // Only the address's owner can have opened the link.
+        .set({ passwordHash, emailVerifiedAt: user.emailVerifiedAt ?? new Date() })
         .where(
           and(
             eq(users.id, user.id),
@@ -298,11 +302,6 @@ const deleteAccountSchema = z.object({
   password: z.string().min(1, 'Enter your password.').max(200),
 });
 
-/**
- * Soft-deletes the account: the row survives so moderation history, club
- * ownership transfers and shared club records do not collapse, but every piece
- * of identifying data is scrubbed and all sessions die.
- */
 export async function deleteAccountAction(input: unknown): Promise<ActionResult<null>> {
   return actionGuard(async () => {
     const user = await requireUser();
@@ -322,25 +321,8 @@ export async function deleteAccountAction(input: unknown): Promise<ActionResult<
       throw new ValidationError('That password is not right.', { password: 'Incorrect password.' });
     }
 
-    const suffix = user.id.slice(0, 8);
-    await db
-      .update(users)
-      .set({
-        deletedAt: new Date(),
-        email: `deleted+${suffix}@nitrate.invalid`,
-        username: `deleted_${suffix}`,
-        displayName: 'Deleted account',
-        bio: null,
-        location: null,
-        websiteUrl: null,
-        pronouns: null,
-        avatarAssetId: null,
-        passwordHash: 'deleted',
-        profileVisibility: 'private',
-      })
-      .where(eq(users.id, user.id));
-
-    await destroyAllSessions(user.id);
+    await deleteAccount(user.id);
+    await destroyCurrentSession();
     return null;
   });
 }

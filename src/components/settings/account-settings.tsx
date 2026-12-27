@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
+import { SignInDetails } from '@/components/settings/sign-in-details';
 import { Button } from '@/components/ui/button';
 import { InstallNitrate } from '@/components/pwa/install-nitrate';
 import { Field, FormError, inputClass } from '@/components/ui/primitives';
@@ -13,10 +14,12 @@ import { deleteAccountAction, signOutEverywhereAction } from '@/server/actions/a
 
 export function AccountSettings({
   email,
+  emailConfirmed,
   username,
   createdAt,
 }: {
   email: string;
+  emailConfirmed: boolean;
   username: string;
   createdAt: string;
 }) {
@@ -34,10 +37,6 @@ export function AccountSettings({
         <h2 className="text-2xl">Account</h2>
         <dl className="mt-4 space-y-2 text-sm">
           <div className="flex justify-between gap-4 border-b border-line pb-2">
-            <dt className="text-dim">Email</dt>
-            <dd>{email}</dd>
-          </div>
-          <div className="flex justify-between gap-4 border-b border-line pb-2">
             <dt className="text-dim">Username</dt>
             <dd>@{username}</dd>
           </div>
@@ -47,6 +46,8 @@ export function AccountSettings({
           </div>
         </dl>
       </section>
+
+      <SignInDetails email={email} confirmed={emailConfirmed} />
 
       <section>
         <h2 className="text-xl">Install Reel Talk</h2>
@@ -106,9 +107,10 @@ export function AccountSettings({
       <section className="rounded-lg border border-rose/25 p-4">
         <h2 className="text-xl text-rose">Delete account</h2>
         <p className="mt-1.5 text-sm leading-relaxed text-muted">
-          This removes your profile, name, photo and bio, and signs you out everywhere. Diary
-          entries, reviews and club messages are detached from you rather than erased, so shared
-          club history and moderation records stay intact. This cannot be undone.
+          This erases your profile, diary, ratings, reviews, lists, comments, club messages and
+          pictures, and signs you out everywhere. Clubs you own pass to another member. Past club
+          rounds keep your picks, votes, attendance and scores under &ldquo;Deleted account&rdquo;.
+          This cannot be undone.
         </p>
         <p className="mt-3 rounded-md bg-surface px-3 py-2 text-sm text-muted">
           Before deleting, <a href="/api/account/export" download className="font-medium text-text underline underline-offset-2 hover:text-ember">download your archive</a>. Exporting does not change your account.

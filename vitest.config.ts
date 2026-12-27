@@ -26,7 +26,7 @@ export default defineConfig({
     exclude: [
       ...configDefaults.exclude,
       'src/server/integration.test.ts',
-      'src/server/safety.integration.test.ts',
+      'src/server/*.integration.test.ts',
     ],
   },
 });

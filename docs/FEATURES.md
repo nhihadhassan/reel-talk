@@ -15,8 +15,14 @@ live user data.
   missing account cannot be detected by response time
 - Session cookies: httpOnly, SameSite=Lax, secure in production, SHA-256 hashed
   in the database, 30-day sliding expiry refreshed at most once a day
-- Sign out everywhere; account deletion that scrubs identifying data but keeps
-  club history and moderation records intact
+- Email confirmation by signed link, valid for a day and only while signed in as
+  that account; unconfirmed new accounts get no club mail
+- Change email (confirmed at the new address, old address told) and change
+  password (other devices signed out)
+- Sign-up limit (`SIGNUP_LIMIT`, default 10 new accounts) and a close switch
+  (`SIGNUPS_CLOSED`); existing members are unaffected by both
+- Sign out everywhere; account deletion that erases what the member wrote and
+  hands their clubs on. Wordless club history, reports and the moderation log stay
 - Rate limiting on signup, login, logging, comments, reports, invites, uploads,
   imports and club posts
 

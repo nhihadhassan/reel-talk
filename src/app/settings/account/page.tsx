@@ -13,6 +13,7 @@ export default async function AccountSettingsPage() {
   return (
     <AccountSettings
       email={user.email}
+      emailConfirmed={Boolean(user.emailVerifiedAt)}
       username={user.username}
       createdAt={user.createdAt.toISOString()}
     />

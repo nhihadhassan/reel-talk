@@ -220,6 +220,74 @@ export function passwordResetEmail(payload: { username: string; token: string })
   };
 }
 
+export function confirmEmailEmail(payload: {
+  username: string;
+  token: string;
+  isChange: boolean;
+}): OutboundEmail {
+  const url = `${env.siteUrl}/confirm-email#token=${payload.token}`;
+  const reason = payload.isChange
+    ? 'asked to use this address for their account'
+    : 'signed up with this address';
+  const note =
+    'The link works for a day, while you are signed in. If this was not you, ignore this email and nothing changes.';
+  return {
+    to: '',
+    subject: `Confirm your email for ${BRAND.short}`,
+    html: layout({
+      preheader: 'The link works for a day.',
+      heading: 'Confirm your email',
+      body: `
+    <p style="margin:0 0 14px;"><strong style="color:#f4f4f5;">@${escapeHtml(payload.username)}</strong> ${reason}.</p>
+    <p style="margin:0;">${note}</p>`,
+      ctaLabel: 'Confirm this email',
+      ctaUrl: url,
+      personal: true,
+    }),
+    text: [
+      `@${payload.username} ${reason} on ${BRAND.name}.`,
+      '',
+      `Confirm this email: ${url}`,
+      '',
+      note,
+    ].join('\n'),
+  };
+}
+
+export function accountChangedEmail(payload: {
+  username: string;
+  changed: 'email' | 'password';
+}): OutboundEmail {
+  const url = `${env.siteUrl}/forgot-password`;
+  const what =
+    payload.changed === 'email'
+      ? 'now uses a different email address'
+      : 'has a new password, and every other device was signed out';
+  const help =
+    payload.changed === 'email'
+      ? 'If this was not you, email privacy@nhihadhassan.ca straight away.'
+      : 'If this was not you, choose a new password straight away.';
+  return {
+    to: '',
+    subject: `Your ${BRAND.short} ${payload.changed} was changed`,
+    html: layout({
+      preheader: help,
+      heading: `Your ${payload.changed} was changed`,
+      body: `
+    <p style="margin:0 0 14px;"><strong style="color:#f4f4f5;">@${escapeHtml(payload.username)}</strong> ${what}.</p>
+    <p style="margin:0;">${help}</p>`,
+      ...(payload.changed === 'password' ? { ctaLabel: 'Choose a new password', ctaUrl: url } : {}),
+      personal: true,
+    }),
+    text: [
+      `@${payload.username} ${what}.`,
+      '',
+      help,
+      ...(payload.changed === 'password' ? ['', url] : []),
+    ].join('\n'),
+  };
+}
+
 export type TemplateName = 'wheel_winner' | 'submissions_open' | 'screening_reminder';
 
 export function renderTemplate(

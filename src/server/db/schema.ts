@@ -204,6 +204,8 @@ export const users = nitrate.table(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     email: text('email').notNull(),
+    /** When the owner proved the address is theirs. Null until they open an emailed link. */
+    emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
     passwordHash: text('password_hash').notNull(),
     username: text('username').notNull(),
     displayName: text('display_name').notNull(),

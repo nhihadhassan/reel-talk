@@ -127,6 +127,13 @@
       "when": 1790473266128,
       "tag": "0017_club_discussion_experience",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798416000000,
+      "tag": "0018_email_confirmation",
+      "breakpoints": true
     }
   ]
 }

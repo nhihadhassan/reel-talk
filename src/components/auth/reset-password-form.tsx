@@ -2,25 +2,16 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, useSyncExternalStore, useTransition } from 'react';
+import { useState, useTransition } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Field, FormError, inputClass } from '@/components/ui/primitives';
+import { useLinkToken } from '@/lib/link-token';
 import { resetPasswordAction } from '@/server/actions/auth';
-
-function subscribe(onChange: () => void) {
-  window.addEventListener('hashchange', onChange);
-  return () => window.removeEventListener('hashchange', onChange);
-}
-
-/** The token sits after the `#`, which browsers never send to a server or log. */
-function readToken() {
-  return new URLSearchParams(window.location.hash.slice(1)).get('token') ?? '';
-}
 
 export function ResetPasswordForm() {
   const router = useRouter();
-  const token = useSyncExternalStore<string | null>(subscribe, readToken, () => null);
+  const token = useLinkToken();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
