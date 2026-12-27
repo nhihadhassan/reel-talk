@@ -23,6 +23,7 @@ export function AccountSettings({
   const router = useRouter();
   const toast = useToast();
   const [confirmation, setConfirmation] = useState('');
+  const [password, setPassword] = useState('');
   const [showDelete, setShowDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -125,13 +126,25 @@ export function AccountSettings({
                 autoComplete="off"
               />
             </Field>
+            <Field label="Your password" htmlFor="delete-password">
+              <input
+                id="delete-password"
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                className={inputClass}
+                autoComplete="current-password"
+              />
+            </Field>
             <div className="flex gap-2">
               <Button
                 variant="danger"
-                disabled={pending || confirmation.toLowerCase() !== username.toLowerCase()}
+                disabled={
+                  pending || !password || confirmation.toLowerCase() !== username.toLowerCase()
+                }
                 onClick={() =>
                   startTransition(async () => {
-                    const result = await deleteAccountAction(confirmation);
+                    const result = await deleteAccountAction({ confirmation, password });
                     if (!result.ok) {
                       setError(result.error);
                       return;
@@ -143,7 +156,14 @@ export function AccountSettings({
               >
                 Permanently delete my account
               </Button>
-              <Button variant="ghost" onClick={() => setShowDelete(false)}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setShowDelete(false);
+                  setPassword('');
+                  setError(null);
+                }}
+              >
                 Cancel
               </Button>
             </div>

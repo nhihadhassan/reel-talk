@@ -11,7 +11,8 @@ import { env } from '@/env';
 import { avatarUrl } from '@/lib/images';
 import { userHref } from '@/lib/links';
 import { getCurrentUser } from '@/server/auth/session';
-import { loadUserByUsername, resolveProfileAccess } from '@/server/privacy';
+import { loadUserByUsername } from '@/server/privacy';
+import { resolveProfilePageAccess } from '@/server/reported-access';
 import { countClubsFor } from '@/server/services/clubs';
 import { getFavoriteFilms } from '@/server/services/profile';
 
@@ -32,17 +33,18 @@ export default async function ProfileLayout({
 
   const viewer = await getCurrentUser();
   const viewerRef = viewer ? { id: viewer.id, role: viewer.role } : null;
-  const access = await resolveProfileAccess(profile, viewerRef);
+  const access = await resolveProfilePageAccess(profile, viewerRef);
 
   if (!access.canView) {
+    const unavailable = access.reason !== 'followers_only' && access.reason !== 'private';
     return (
       <Container size="narrow" className="py-16">
         <EmptyState
-          title={access.reason === 'blocked' ? 'This profile is unavailable' : 'This profile is private'}
+          title={unavailable ? 'This profile is unavailable' : 'This profile is private'}
           description={
             access.reason === 'followers_only'
               ? `${profile.displayName} only shares with people they follow back.`
-              : access.reason === 'blocked'
+              : unavailable
                 ? 'You cannot view this account.'
                 : 'This member keeps their profile to themselves.'
           }

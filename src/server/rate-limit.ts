@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { lt, sql } from 'drizzle-orm';
+import { eq, lt, sql } from 'drizzle-orm';
 
 import { db } from '@/server/db';
 import { rateLimits } from '@/server/db/schema';
@@ -15,6 +15,8 @@ type Bucket = { limit: number; windowSeconds: number };
 export const LIMITS = {
   signup: { limit: 5, windowSeconds: 60 * 60 },
   login: { limit: 10, windowSeconds: 15 * 60 },
+  // Twice the per-address limit, so one address cannot lock a member out alone.
+  login_account: { limit: 20, windowSeconds: 15 * 60 },
   password_reset: { limit: 5, windowSeconds: 60 * 60 },
   password_reset_account: { limit: 3, windowSeconds: 60 * 60 },
   // Everyone together: keeps abuse from using up the daily email allowance.
@@ -48,9 +50,7 @@ export type LimitName = keyof typeof LIMITS;
  */
 export async function consumeRateLimit(name: LimitName, subject: string): Promise<void> {
   const bucket = LIMITS[name];
-  const windowMs = bucket.windowSeconds * 1000;
-  const windowStart = new Date(Math.floor(Date.now() / windowMs) * windowMs);
-  const key = `${name}:${subject}:${windowStart.getTime()}`;
+  const { key, windowStart } = currentWindow(name, subject);
 
   const [row] = await db
     .insert(rateLimits)
@@ -64,6 +64,17 @@ export async function consumeRateLimit(name: LimitName, subject: string): Promis
   if ((row?.count ?? 1) > bucket.limit) {
     throw new RateLimitError();
   }
+}
+
+/** Starts the count again, for limits on failures once somebody succeeds. */
+export async function clearRateLimit(name: LimitName, subject: string): Promise<void> {
+  await db.delete(rateLimits).where(eq(rateLimits.key, currentWindow(name, subject).key));
+}
+
+function currentWindow(name: LimitName, subject: string): { key: string; windowStart: Date } {
+  const windowMs = LIMITS[name].windowSeconds * 1000;
+  const windowStart = new Date(Math.floor(Date.now() / windowMs) * windowMs);
+  return { key: `${name}:${subject}:${windowStart.getTime()}`, windowStart };
 }
 
 /** Best-effort cleanup of counters older than a day. */

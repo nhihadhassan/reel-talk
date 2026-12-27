@@ -25,6 +25,7 @@ import {
   isUnsavedMovie,
   previewMovie,
   resolveMovie,
+  hasStoredCredits,
 } from '@/server/movies/catalog';
 import { CATALOGUE_LIMITS } from '@/server/movies/cleanup';
 import {
@@ -109,7 +110,7 @@ export default async function FilmPage({ params }: Params) {
   // A member's first view stores the credits; a warm film short-circuits. Signed
   // out nothing is stored, so a film without them is shown from the provider.
   const preview =
-    !viewer && !resolved.detailsFetchedAt
+    !viewer && !(resolved.detailsFetchedAt && (await hasStoredCredits(resolved.id)))
       ? await previewMovie(resolved).catch(() => null)
       : null;
   const { movie, degraded } = viewer

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 
 import { BottomNav } from '@/components/nav/bottom-nav';
+import { TmdbLogo } from '@/components/nav/tmdb-logo';
 import { MotionOrchestrator } from '@/components/motion/motion-orchestrator';
 import { TopNav, type NavUser } from '@/components/nav/top-nav';
 import { BRAND } from '@/lib/brand';
@@ -89,28 +90,31 @@ function SiteFooter() {
             </ul>
           </div>
         </nav>
-        <p className="text-xs leading-relaxed text-dim md:max-w-[15rem]">
-          Film metadata and artwork provided by{' '}
-          <a
-            href="https://www.themoviedb.org/"
-            target="_blank"
-            rel="noreferrer noopener"
-            className="underline underline-offset-2 hover:text-muted"
-          >
-            TMDB
-          </a>
-          . This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming
-          availability data from{' '}
-          <a
-            href="https://www.justwatch.com/"
-            target="_blank"
-            rel="noreferrer noopener"
-            className="underline underline-offset-2 hover:text-muted"
-          >
-            JustWatch
-          </a>
-          .
-        </p>
+        <div className="md:max-w-[15rem]">
+          <TmdbLogo />
+          <p className="text-xs leading-relaxed text-dim">
+            Film metadata and artwork provided by{' '}
+            <a
+              href="https://www.themoviedb.org/"
+              target="_blank"
+              rel="noreferrer noopener"
+              className="underline underline-offset-2 hover:text-muted"
+            >
+              TMDB
+            </a>
+            . This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming
+            availability data from{' '}
+            <a
+              href="https://www.justwatch.com/"
+              target="_blank"
+              rel="noreferrer noopener"
+              className="underline underline-offset-2 hover:text-muted"
+            >
+              JustWatch
+            </a>
+            .
+          </p>
+        </div>
       </div>
 
       <div className="mx-auto mt-8 flex max-w-6xl flex-col border-t border-line pt-3 text-[0.8125rem] md:flex-row md:flex-wrap md:items-start md:justify-between md:gap-x-8">

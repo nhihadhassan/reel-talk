@@ -2288,11 +2288,9 @@ export async function postDiscussion(input: {
   body: string;
   containsSpoilers: boolean;
   isReview?: boolean;
-  gifUrl?: string | null;
 }): Promise<{ id: string }> {
   const body = input.body.trim();
-  const gifUrl = input.gifUrl ? validateDiscussionGifUrl(input.gifUrl) : null;
-  if (!body && !gifUrl) throw new ValidationError('Write something first or choose a GIF.');
+  if (!body) throw new ValidationError('Write something first.');
   if (body.length > 5000) throw new ValidationError('That message is too long.');
   if (input.isReview && input.parentId) throw new ValidationError('A review must start a new conversation.');
 
@@ -2337,7 +2335,6 @@ export async function postDiscussion(input: {
         userId: input.userId,
         body,
         isReview: input.isReview ?? false,
-        gifUrl,
         containsSpoilers: input.containsSpoilers,
       })
       .returning({ id: clubDiscussionPosts.id });
@@ -2401,10 +2398,9 @@ export async function updateDiscussionPost(input: { postId: string; userId: stri
     const [screening] = await tx.select({ status: screenings.status }).from(screenings).where(eq(screenings.id, post.screeningId)).limit(1);
     if (!screening || screening.status !== 'completed') throw new ConflictError('This discussion is no longer open.');
     const imageMarker = post.body.match(/\[\[image:[0-9a-f-]{36}\]\]/i)?.[0];
-    if (!body && !post.gifUrl && !imageMarker) throw new ValidationError('Write something before saving.');
+    if (!body && !imageMarker) throw new ValidationError('Write something before saving.');
     const nextBody = [body, imageMarker].filter(Boolean).join('\n');
     if (nextBody.length > 5000) throw new ValidationError('That message is too long.');
-    if (!nextBody && !post.gifUrl) throw new ValidationError('Write something before saving.');
     await tx.update(clubDiscussionPosts).set({
       body: nextBody,
       containsSpoilers: input.containsSpoilers,
@@ -2417,7 +2413,6 @@ export type DiscussionPost = {
   id: string;
   body: string;
   isReview: boolean;
-  gifUrl: string | null;
   containsSpoilers: boolean;
   createdAt: Date;
   editedAt: Date | null;
@@ -2438,6 +2433,7 @@ export async function getDiscussion(screeningId: string, viewerId: string): Prom
       username: users.username,
       displayName: users.displayName,
       avatarAssetId: users.avatarAssetId,
+      suspendedAt: users.suspendedAt,
     })
     .from(clubDiscussionPosts)
     .innerJoin(users, eq(users.id, clubDiscussionPosts.userId))
@@ -2462,16 +2458,19 @@ export async function getDiscussion(screeningId: string, viewerId: string): Prom
     reactionsByPost.set(row.postId, reactions);
   }
 
+  // A removed message keeps its place in the thread, but not its content. A
+  // suspended member's messages read as removed to everybody else.
+  const removedAt = (row: (typeof rows)[number]) =>
+    row.post.deletedAt ?? (row.userId === viewerId ? null : row.suspendedAt);
+
   return rows.map((row) => ({
     id: row.post.id,
-    // A removed message keeps its place in the thread, but not its content.
-    body: row.post.deletedAt ? '' : row.post.body,
+    body: removedAt(row) ? '' : row.post.body,
     isReview: row.post.isReview,
-    gifUrl: row.post.deletedAt ? null : row.post.gifUrl,
     containsSpoilers: row.post.containsSpoilers,
     createdAt: row.post.createdAt,
     editedAt: row.post.editedAt,
-    deletedAt: row.post.deletedAt,
+    deletedAt: removedAt(row),
     parentId: row.post.parentId,
     replyCount: row.post.replyCount,
     reactions: DISCUSSION_REACTIONS.map((emoji) => ({
@@ -2486,15 +2485,6 @@ export async function getDiscussion(screeningId: string, viewerId: string): Prom
       avatarAssetId: row.avatarAssetId,
     },
   }));
-}
-
-function validateDiscussionGifUrl(value: string): string {
-  let parsed: URL;
-  try { parsed = new URL(value); } catch { throw new ValidationError('Choose a valid GIF.'); }
-  if (parsed.protocol !== 'https:' || !['media.tenor.com', 'c.tenor.com'].includes(parsed.hostname)) {
-    throw new ValidationError('Choose a GIF from the Movie Club GIF picker.');
-  }
-  return parsed.toString();
 }
 
 export async function toggleDiscussionReaction(postId: string, userId: string, emoji: string): Promise<DiscussionPost['reactions']> {

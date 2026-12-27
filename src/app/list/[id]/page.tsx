@@ -57,7 +57,7 @@ export default async function ListPage({ params }: Params) {
 
   const { list, owner, items, likedByViewer, savedByViewer, canEdit, isOwner, collaborators, activity, clonedFrom } = detail;
   const [commentRows, movieContext, clubs, invitations, pinned] = await Promise.all([
-    getComments('list', list.id),
+    getComments('list', list.id, viewer?.id ?? null),
     viewerUser ? getMovieRecommendationContext(viewerUser.id, items.map((item) => item.movie.id)) : Promise.resolve(new Map()),
     viewerUser ? getUserClubs(viewerUser.id) : Promise.resolve([]),
     viewerUser && isOwner ? getOwnerListInvitations(list.id, viewerUser.id) : Promise.resolve([]),

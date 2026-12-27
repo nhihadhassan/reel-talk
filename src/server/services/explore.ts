@@ -129,7 +129,7 @@ export async function getFriendsWantToWatch(userId: string, limit = 12): Promise
     .innerJoin(movies, eq(movies.id, userMovieState.movieId))
     .innerJoin(follows, eq(follows.followingId, userMovieState.userId))
     .innerJoin(users, eq(users.id, userMovieState.userId))
-    .where(and(eq(follows.followerId, userId), eq(userMovieState.inWatchlist, true), eq(users.showWatchlistPublicly, true)))
+    .where(and(eq(follows.followerId, userId), eq(userMovieState.inWatchlist, true), eq(users.showWatchlistPublicly, true), isNull(users.suspendedAt)))
     .groupBy(movies.id)
     .orderBy(desc(sql`count(distinct ${userMovieState.userId})`), desc(movies.providerPopularity))
     .limit(limit);
@@ -208,6 +208,7 @@ export async function getFriendsLoved(userId: string, limit = 12): Promise<RailF
         eq(follows.followerId, userId),
         eq(userMovieState.liked, true),
         isNull(users.deletedAt),
+        isNull(users.suspendedAt),
         // Not something they have already seen themselves.
         sql`not exists (
           select 1 from nitrate.user_movie_state mine

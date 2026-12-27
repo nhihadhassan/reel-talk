@@ -59,18 +59,27 @@ export async function isFollowing(followerId: string, followingId: string): Prom
 /* Content visibility                                                         */
 /* -------------------------------------------------------------------------- */
 
+/** Hides what a suspended member wrote from everybody but themself. */
+export function notSuspendedSql(authorColumn: SQL, viewerId: string | null): SQL {
+  const active = sql`not exists (
+    select 1 from ${users} su where su.id = ${authorColumn} and su.suspended_at is not null
+  )`;
+  return viewerId ? sql`(${authorColumn} = ${viewerId} or ${active})` : active;
+}
+
 /**
  * SQL predicate for "viewer may see a row with this visibility owned by this
  * author". `followers` requires an existing follow edge from viewer -> author.
+ * Staff get no exception: see `openReportedItem` for reported content.
  */
 export function visibilitySql(
   visibilityColumn: SQL,
   authorColumn: SQL,
   viewer: Viewer,
 ): SQL {
-  if (isStaff(viewer)) return sql`true`;
-  if (!viewer) return sql`${visibilityColumn} = 'public'`;
-  return sql`(
+  const active = notSuspendedSql(authorColumn, viewer?.id ?? null);
+  if (!viewer) return sql`(${visibilityColumn} = 'public' and ${active})`;
+  return sql`(${active} and (
     ${authorColumn} = ${viewer.id}
     or ${visibilityColumn} = 'public'
     or (
@@ -80,7 +89,7 @@ export function visibilitySql(
         where f.follower_id = ${viewer.id} and f.following_id = ${authorColumn}
       )
     )
-  )`;
+  ))`;
 }
 
 /** Combined visibility + block predicate — the one to reach for by default. */
@@ -90,7 +99,7 @@ export function viewableSql(visibilityColumn: SQL, authorColumn: SQL, viewer: Vi
 
 export type ProfileAccess = {
   canView: boolean;
-  reason: 'ok' | 'private' | 'followers_only' | 'blocked' | 'deleted';
+  reason: 'ok' | 'private' | 'followers_only' | 'blocked' | 'deleted' | 'suspended';
   isSelf: boolean;
   isFollowing: boolean;
   isFollowedBy: boolean;
@@ -99,17 +108,17 @@ export type ProfileAccess = {
 
 export async function resolveProfileAccess(profile: User, viewer: Viewer): Promise<ProfileAccess> {
   const isSelf = viewer?.id === profile.id;
-  if (profile.deletedAt && !isStaff(viewer)) {
+  if (profile.deletedAt || (profile.suspendedAt && !isSelf)) {
     return {
       canView: false,
-      reason: 'deleted',
+      reason: profile.deletedAt ? 'deleted' : 'suspended',
       isSelf,
       isFollowing: false,
       isFollowedBy: false,
       hasBlocked: false,
     };
   }
-  if (isSelf || isStaff(viewer)) {
+  if (isSelf) {
     return { canView: true, reason: 'ok', isSelf, isFollowing: false, isFollowedBy: false, hasBlocked: false };
   }
 

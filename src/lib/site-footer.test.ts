@@ -22,5 +22,8 @@ describe('site footer', () => {
   it('shows on phones and keeps the TMDB attribution', () => {
     expect(footer).toMatch(/<footer className="site-footer (?![^"]*\bhidden\b)/);
     expect(footer).toContain('not endorsed or certified by TMDB');
+    expect(footer).toContain('<TmdbLogo />');
+    const logo = readFileSync(new URL('../../public/tmdb-logo.svg', import.meta.url), 'utf8');
+    expect(logo).toMatch(/^<svg/);
   });
 });

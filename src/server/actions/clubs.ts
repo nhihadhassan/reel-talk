@@ -959,12 +959,10 @@ export async function postDiscussionAction(input: {
   body: string;
   containsSpoilers?: boolean;
   isReview?: boolean;
-    gifUrl?: string | null;
 }): Promise<ActionResult<{ id: string }>> {
   return actionGuard(async () => {
     const user = await requireUser();
     await consumeRateLimit('club_post', user.id);
-    const gifUrl = z.string().max(2048).nullable().optional().parse(input.gifUrl);
     if (/(?:^|\s)@[a-zA-Z0-9_]{3,24}\b/.test(input.body)) {
       await consumeRateLimit('mention', user.id);
     }
@@ -978,7 +976,6 @@ export async function postDiscussionAction(input: {
       body: input.body,
       containsSpoilers: input.containsSpoilers ?? false,
       isReview: input.isReview ?? false,
-      gifUrl: gifUrl ?? null,
     });
 
     await track('club_discussion_posted', user.id, {
@@ -1028,55 +1025,6 @@ export async function updateDiscussionPostAction(input: { postId: string; body: 
     await updateDiscussionPost({ postId: parsed.postId, userId: user.id, body: parsed.body, containsSpoilers: parsed.containsSpoilers });
     revalidatePath(`/club/${parsed.clubSlug}/screening/${parsed.screeningId}`);
     return null;
-  });
-}
-
-export async function searchDiscussionGifsAction(input: { screeningId: string; query?: string }): Promise<ActionResult<{
-  configured: boolean;
-  gifs: { id: string; description: string; previewUrl: string; gifUrl: string }[];
-}>> {
-  return actionGuard(async () => {
-    const user = await requireUser();
-    const parsed = z.object({ screeningId: z.string().uuid(), query: z.string().trim().max(80).optional() }).parse(input);
-    await consumeRateLimit('search', user.id);
-    const screening = await getScreeningById(parsed.screeningId);
-    await requireMembership(screening.clubId, user.id, 'member');
-    if (screening.status !== 'completed') throw new ValidationError('GIFs open after this movie night is marked watched.');
-    if (!env.tenorApiKey) return { configured: false, gifs: [] };
-
-    const endpoint = parsed.query ? 'search' : 'featured';
-    const params = new URLSearchParams({
-      key: env.tenorApiKey,
-      client_key: 'nitrate_movie_club',
-      limit: '12',
-      contentfilter: 'high',
-      media_filter: 'tinygif,gif',
-      country: 'CA',
-      locale: 'en_CA',
-    });
-    if (parsed.query) params.set('q', parsed.query);
-    const response = await fetch(`https://tenor.googleapis.com/v2/${endpoint}?${params}`, {
-      signal: AbortSignal.timeout(6000),
-      cache: 'no-store',
-    });
-    if (!response.ok) throw new ValidationError('GIF search is having trouble right now. Try again in a moment.');
-    const payload = await response.json() as {
-      results?: Array<{
-        id?: string;
-        content_description?: string;
-        media_formats?: { tinygif?: { url?: string }; gif?: { url?: string } };
-      }>;
-    };
-    const gifs = (payload.results ?? []).flatMap((item) => {
-      const gifUrl = item.media_formats?.gif?.url;
-      const previewUrl = item.media_formats?.tinygif?.url ?? gifUrl;
-      if (!item.id || !gifUrl || !previewUrl) return [];
-      try {
-        if (!['media.tenor.com', 'c.tenor.com'].includes(new URL(gifUrl).hostname) || !['media.tenor.com', 'c.tenor.com'].includes(new URL(previewUrl).hostname)) return [];
-      } catch { return []; }
-      return [{ id: item.id, description: item.content_description?.slice(0, 120) || 'Animated GIF', previewUrl, gifUrl }];
-    });
-    return { configured: true, gifs };
   });
 }
 

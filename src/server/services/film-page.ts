@@ -205,7 +205,7 @@ export async function getFriendContext(
       and(eq(userMovieState.userId, users.id), eq(userMovieState.movieId, movieId)),
     )
     .where(
-      and(eq(follows.followerId, viewerId), eq(userMovieState.watched, true), isNull(users.deletedAt)),
+      and(eq(follows.followerId, viewerId), eq(userMovieState.watched, true), isNull(users.deletedAt), isNull(users.suspendedAt)),
     )
     // Reviewers first, then the highest ratings: the most useful rows on top.
     .orderBy(desc(sql`(${userMovieState.rating} is not null)`), desc(userMovieState.rating))

@@ -517,14 +517,14 @@ export async function getFollowList(
           .select({ user: users })
           .from(follows)
           .innerJoin(users, eq(users.id, follows.followerId))
-          .where(and(eq(follows.followingId, userId), isNull(users.deletedAt)))
+          .where(and(eq(follows.followingId, userId), isNull(users.deletedAt), isNull(users.suspendedAt)))
           .orderBy(desc(follows.createdAt))
           .limit(limit)
       : await db
           .select({ user: users })
           .from(follows)
           .innerJoin(users, eq(users.id, follows.followingId))
-          .where(and(eq(follows.followerId, userId), isNull(users.deletedAt)))
+          .where(and(eq(follows.followerId, userId), isNull(users.deletedAt), isNull(users.suspendedAt)))
           .orderBy(desc(follows.createdAt))
           .limit(limit);
   return rows.map((r) => r.user);
