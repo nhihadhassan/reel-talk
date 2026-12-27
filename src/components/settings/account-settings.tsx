@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
+import { ClerkDeleteAccount, ClerkSignInDetails } from '@/components/settings/clerk-account';
 import { SignInDetails } from '@/components/settings/sign-in-details';
 import { Button } from '@/components/ui/button';
 import { InstallNitrate } from '@/components/pwa/install-nitrate';
@@ -17,11 +18,14 @@ export function AccountSettings({
   emailConfirmed,
   username,
   createdAt,
+  clerkKey,
 }: {
   email: string;
   emailConfirmed: boolean;
   username: string;
   createdAt: string;
+  /** Clerk's public key when members sign in through Clerk, else null. */
+  clerkKey: string | null;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -47,7 +51,11 @@ export function AccountSettings({
         </dl>
       </section>
 
-      <SignInDetails email={email} confirmed={emailConfirmed} />
+      {clerkKey ? (
+        <ClerkSignInDetails publishableKey={clerkKey} email={email} />
+      ) : (
+        <SignInDetails email={email} confirmed={emailConfirmed} />
+      )}
 
       <section>
         <h2 className="text-xl">Install Reel Talk</h2>
@@ -74,7 +82,7 @@ export function AccountSettings({
                 toast({ message: result.error, tone: 'error' });
                 return;
               }
-              router.push('/login');
+              router.push(clerkKey ? '/login?signed-out=1' : '/login');
               router.refresh();
             })
           }
@@ -116,7 +124,9 @@ export function AccountSettings({
           Before deleting, <a href="/api/account/export" download className="font-medium text-text underline underline-offset-2 hover:text-ember">download your archive</a>. Exporting does not change your account.
         </p>
 
-        {showDelete ? (
+        {showDelete && clerkKey ? (
+          <ClerkDeleteAccount publishableKey={clerkKey} username={username} onCancel={() => setShowDelete(false)} />
+        ) : showDelete ? (
           <div className="mt-4 space-y-3">
             <FormError>{error}</FormError>
             <Field label={`Type "${username}" to confirm`} htmlFor="delete-confirmation">

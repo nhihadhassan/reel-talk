@@ -82,6 +82,7 @@ export async function deleteAccount(userId: string): Promise<void> {
         pronouns: null,
         avatarAssetId: null,
         passwordHash: 'deleted',
+        clerkUserId: null,
         profileVisibility: 'private',
         role: 'member',
         timezone: 'UTC',

@@ -7,6 +7,7 @@ import { after } from 'next/server';
 import { z } from 'zod';
 
 import { fieldErrors, passwordSchema } from '@/server/actions/account-input';
+import { isClerkSignIn } from '@/server/auth/clerk';
 import { sendEmailLink, type EmailLinkResult } from '@/server/auth/email-link';
 import { readEmailToken } from '@/server/auth/email-token';
 import { hashPassword, verifyPassword } from '@/server/auth/password';
@@ -26,6 +27,7 @@ import {
 import { clearRateLimit, consumeRateLimit } from '@/server/rate-limit';
 
 async function checkPassword(user: User, password: string): Promise<void> {
+  if (isClerkSignIn()) throw new ConflictError('Reload the page to change this.');
   await consumeRateLimit('login_account', user.id);
   if (!(await verifyPassword(password, user.passwordHash))) {
     throw new ValidationError('That password is not right.', { password: 'Incorrect password.' });

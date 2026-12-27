@@ -7,5 +7,5 @@ export const runtime = 'nodejs';
 
 export async function POST() {
   await destroyCurrentSession();
-  return NextResponse.redirect(new URL('/login', env.siteUrl), { status: 303 });
+  return NextResponse.redirect(new URL(env.clerk ? '/login?signed-out=1' : '/login', env.siteUrl), { status: 303 });
 }

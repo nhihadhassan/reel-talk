@@ -50,11 +50,31 @@ catalogue; real personal and club workflows require a database.
 | `EMAIL_FROM` | Sender name/address; verify the domain with the email provider |
 | `SIGNUPS_CLOSED` | `true` stops new accounts; takes effect on the next deployment |
 | `SIGNUP_LIMIT` | New accounts allowed on top of the original members; default 10 |
+| `CLERK_SIGN_IN` | `true` switches sign-in to Clerk; needs both keys below and a new deployment |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk's public key |
+| `CLERK_SECRET_KEY` | Clerk's secret key; server only |
 | `CRON_SECRET` | Bearer secret; production cron fails closed when missing |
 | `NEXT_PUBLIC_SITE_URL` | Canonical origin for invites, metadata and outgoing links; set explicitly |
 | `TEST_DATABASE_URL` | Distinct disposable database for opt-in integration tests |
 | `TEST_DIRECT_DATABASE_URL` | Optional direct/session connection for test migrations |
 | `ALLOW_SYNTHETIC_FIXTURES` | `true` enables dev fixture routes; keep unset in production |
+
+### Clerk sign-in
+
+Off unless `CLERK_SIGN_IN` is `true` and both keys are set. Clerk proves who
+someone is and the server swaps that proof for a normal Reel Talk session, so
+pages and actions do not know which system is in use.
+
+- Members match by saved Clerk ID, then by the Reel Talk ID the copy tool gave
+  Clerk, then by an address confirmed in Reel Talk. An unconfirmed address also
+  needs the old password or a reset link.
+- These sessions last at most seven days and are checked with Clerk hourly.
+- Before switching on: apply migration `0019`, turn off "Allow users to delete
+  their accounts" in Clerk (Reel Talk erases both sides itself), then run
+  `npx tsx scripts/clerk-copy.ts`, and again with `--apply`.
+- Everyone signs in once more after the switch. To go back, remove
+  `CLERK_SIGN_IN` and redeploy: old passwords still work. People who joined
+  through Clerk have no password and need a reset link.
 
 `env.siteUrl` falls back to `VERCEL_PROJECT_PRODUCTION_URL`, then localhost.
 Console transport does not prove real delivery. Never infer live email

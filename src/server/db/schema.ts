@@ -207,6 +207,8 @@ export const users = nitrate.table(
     /** When the owner proved the address is theirs. Null until they open an emailed link. */
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
     passwordHash: text('password_hash').notNull(),
+    /** The matching account at Clerk, once the member has signed in through it. */
+    clerkUserId: text('clerk_user_id'),
     username: text('username').notNull(),
     displayName: text('display_name').notNull(),
     bio: text('bio'),
@@ -248,6 +250,7 @@ export const users = nitrate.table(
   (t) => [
     uniqueIndex('users_email_key').on(sql`lower(${t.email})`),
     uniqueIndex('users_username_key').on(sql`lower(${t.username})`),
+    uniqueIndex('users_clerk_user_key').on(t.clerkUserId),
     index('users_created_idx').on(t.createdAt),
   ],
 );
@@ -264,6 +267,8 @@ export const sessions = nitrate.table(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
     userAgent: text('user_agent'),
+    /** The Clerk sign-in this came from. Null for sign-ins with a Reel Talk password. */
+    clerkSessionId: text('clerk_session_id'),
   },
   (t) => [
     uniqueIndex('sessions_token_key').on(t.tokenHash),
