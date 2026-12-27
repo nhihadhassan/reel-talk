@@ -11,7 +11,7 @@ export default function PrivacyPage() {
   return (
     <>
       <h1 className="text-4xl">Privacy policy</h1>
-      <p className="text-sm text-dim">Last updated 22 December 2026.</p>
+      <p className="text-sm text-dim">Last updated 27 December 2026.</p>
 
       <h2>What we collect</h2>
       <ul>
@@ -32,6 +32,10 @@ export default function PrivacyPage() {
           <strong className="text-text">Session data</strong> — a hashed session token and the
           browser user-agent, so you can stay signed in and revoke sessions.
         </li>
+        <li>
+          <strong className="text-text">Your internet address</strong> — kept for up to two days
+          to stop repeated sign-in, sign-up and search attempts.
+        </li>
       </ul>
 
       <h2>What we do not do</h2>
@@ -47,7 +51,9 @@ export default function PrivacyPage() {
         only, or private. Clubs are private by default and their discussions are only ever visible
         to members. These rules are enforced on our servers in the database queries themselves, not
         just hidden in the interface — private content does not appear in feeds, search results or
-        API responses. See{' '}
+        API responses. The one exception: if another member reports something you wrote, our
+        moderators can open that one item while they deal with the report, and each time is
+        recorded. See{' '}
         <Link href="/settings/privacy" className="text-ember underline underline-offset-2">
           privacy settings
         </Link>
@@ -61,7 +67,7 @@ export default function PrivacyPage() {
       </p>
       <p>
         Vercel hosts Reel Talk, Supabase holds the database and Resend delivers any email Reel Talk
-        sends you. GIFs in club discussions come from Tenor. These companies may process information
+        sends you. These companies may process information
         outside Canada.
       </p>
 

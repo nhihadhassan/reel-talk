@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
@@ -29,6 +30,14 @@ const ACTIONS = [
   { value: 'suspend_user', label: 'Suspend author' },
   { value: 'unsuspend_user', label: 'Unsuspend author' },
 ] as const;
+
+/** Only these have a page of their own to open. */
+function reportedHref(report: Report): string | null {
+  if (report.subjectType === 'review') return `/review/${report.subjectId}`;
+  if (report.subjectType === 'list') return `/list/${report.subjectId}`;
+  const { username } = report.snapshot;
+  return report.subjectType === 'user' && typeof username === 'string' ? `/@${username}` : null;
+}
 
 export function ReportQueue({ reports }: { reports: Report[] }) {
   return (
@@ -66,6 +75,7 @@ function ReportCard({ report }: { report: Report }) {
     });
   }
 
+  const href = report.status === 'open' || report.status === 'reviewing' ? reportedHref(report) : null;
   const snapshotText =
     (report.snapshot.reviewText as string) ??
     (report.snapshot.body as string) ??
@@ -95,6 +105,19 @@ function ReportCard({ report }: { report: Report }) {
       ) : (
         <p className="mt-3 text-xs text-dim">No content snapshot was captured.</p>
       )}
+      {href ? (
+        <p className="mt-2 text-xs text-dim">
+          <Link
+            href={href}
+            // Opening it is recorded, so it must not happen before a click.
+            prefetch={false}
+            className="inline-flex min-h-11 items-center text-muted underline underline-offset-2 hover:text-text"
+          >
+            Open what was reported
+          </Link>{' '}
+          If it is private, opening it is recorded in the audit log.
+        </p>
+      ) : null}
 
       <div className="mt-4 flex flex-wrap items-end gap-2">
         <label className="min-w-40 flex-1">

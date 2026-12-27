@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   pruneExpiredSessions: vi.fn(),
   pruneRateLimits: vi.fn(),
   pruneCatalogue: vi.fn(),
+  refreshOldFilms: vi.fn(),
 }));
 
 vi.mock('server-only', () => ({}));
@@ -26,6 +27,10 @@ vi.mock('@/server/movies/cleanup', () => ({
   CATALOGUE_LIMITS: { budgetMs: 25_000 },
   pruneCatalogue: mocks.pruneCatalogue,
 }));
+vi.mock('@/server/movies/refresh', () => ({
+  FILM_REFRESH: { budgetMs: 30_000 },
+  refreshOldFilms: mocks.refreshOldFilms,
+}));
 vi.mock('@/server/services/clubs', () => ({
   openDueWeeklyRounds: mocks.openDueWeeklyRounds,
   dispatchScreeningReminders: mocks.dispatchScreeningReminders,
@@ -42,6 +47,7 @@ describe('weekly picks cron', () => {
     mocks.pruneExpiredSessions.mockResolvedValue(undefined);
     mocks.pruneRateLimits.mockResolvedValue(undefined);
     mocks.pruneCatalogue.mockResolvedValue({ films: 4, people: 9, lookups: 1, finished: true });
+    mocks.refreshOldFilms.mockResolvedValue({ refreshed: 7, failed: 0, finished: true });
   });
 
   it('rejects requests without the configured secret', async () => {
@@ -69,6 +75,7 @@ describe('weekly picks cron', () => {
       email: { sent: 3 },
       housekeeping: true,
       catalogue: { films: 4, people: 9, lookups: 1, finished: true },
+      refresh: { refreshed: 7, failed: 0, finished: true },
     });
     expect(mocks.flushEmailQueue).toHaveBeenCalledWith(60);
     expect(mocks.pruneExpiredSessions).toHaveBeenCalledOnce();
@@ -88,12 +95,14 @@ describe('weekly picks cron', () => {
     );
 
     expect(mocks.pruneCatalogue).toHaveBeenCalledWith({ budgetMs: 5_000 });
+    expect(mocks.refreshOldFilms).toHaveBeenCalledWith({ budgetMs: 10_000 });
     now.mockRestore();
   });
 
-  it('still succeeds when catalogue cleanup fails', async () => {
+  it('still succeeds when catalogue cleanup and film refreshes fail', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     mocks.pruneCatalogue.mockRejectedValue(new Error('timeout'));
+    mocks.refreshOldFilms.mockRejectedValue(new Error('timeout'));
 
     const response = await GET(
       new Request('https://nitrate.test/api/cron/weekly-picks', {
@@ -102,7 +111,7 @@ describe('weekly picks cron', () => {
     );
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({ ok: true, catalogue: null });
+    await expect(response.json()).resolves.toMatchObject({ ok: true, catalogue: null, refresh: null });
     log.mockRestore();
   });
 });

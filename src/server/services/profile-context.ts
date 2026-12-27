@@ -4,7 +4,8 @@ import { notFound } from 'next/navigation';
 
 import { getCurrentUser } from '@/server/auth/session';
 import type { User } from '@/server/db/schema';
-import { loadUserByUsername, resolveProfileAccess, type ProfileAccess, type Viewer } from '@/server/privacy';
+import { loadUserByUsername, type ProfileAccess, type Viewer } from '@/server/privacy';
+import { resolveProfilePageAccess } from '@/server/reported-access';
 
 export type ProfileContext = {
   profile: User;
@@ -22,7 +23,7 @@ export async function loadProfileContext(usernameParam: string): Promise<Profile
 
   const current = await getCurrentUser();
   const viewer = current ? { id: current.id, role: current.role } : null;
-  const access = await resolveProfileAccess(profile, viewer);
+  const access = await resolveProfilePageAccess(profile, viewer);
   if (!access.canView) notFound();
 
   return { profile, viewer, access };

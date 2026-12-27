@@ -262,6 +262,7 @@ export async function getMovieRecommendationContext(
         eq(userMovieState.liked, true),
         sql`${users.profileVisibility} <> 'private'`,
         isNull(users.deletedAt),
+        isNull(users.suspendedAt),
       ))
       .groupBy(userMovieState.movieId),
     db
@@ -278,6 +279,7 @@ export async function getMovieRecommendationContext(
         sql`${diaryEntries.visibility} <> 'private'`,
         sql`${users.profileVisibility} <> 'private'`,
         isNull(users.deletedAt),
+        isNull(users.suspendedAt),
       ))
       .groupBy(diaryEntries.movieId),
     db

@@ -398,7 +398,6 @@ export default async function ScreeningPage({
               id: post.id,
               body: post.body,
               isReview: post.isReview,
-              gifUrl: post.gifUrl,
               containsSpoilers: post.containsSpoilers,
               createdAt: post.createdAt.toISOString(),
               editedAt: post.editedAt?.toISOString() ?? null,

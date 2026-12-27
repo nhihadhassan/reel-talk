@@ -16,7 +16,6 @@ past observations; they are not proof of current provider configuration.
 | Auth | Custom sessions and scrypt; no Supabase Auth |
 | Catalogue | TMDB provider plus local fallback |
 | Email | Resend or console transport with a durable outbox |
-| GIF search | Optional Tenor v2 |
 
 Source routes live under `src/app`, business rules in `src/server/services`,
 validated entry points in `src/server/actions`, and SQL in `drizzle`.
@@ -47,7 +46,6 @@ catalogue; real personal and club workflows require a database.
 | `SESSION_SECRET` | Required session configuration; use a random 32+ byte secret |
 | `TMDB_API_KEY` | TMDB v4 read token or v3 key; optional for offline operation |
 | `MOVIE_PROVIDER` | `tmdb` or `offline`; otherwise inferred from the TMDB key |
-| `TENOR_API_KEY` | Optional GIF search; absent key produces an unconfigured state |
 | `RESEND_API_KEY` | Optional real email transport; without it mail is logged by console transport |
 | `EMAIL_FROM` | Sender name/address; verify the domain with the email provider |
 | `CRON_SECRET` | Bearer secret; production cron fails closed when missing |
@@ -57,7 +55,7 @@ catalogue; real personal and club workflows require a database.
 | `ALLOW_SYNTHETIC_FIXTURES` | `true` enables dev fixture routes; keep unset in production |
 
 `env.siteUrl` falls back to `VERCEL_PROJECT_PRODUCTION_URL`, then localhost.
-Console transport does not prove real delivery. Never infer live email, Tenor
+Console transport does not prove real delivery. Never infer live email
 or TMDB credentials from an example, an old handoff, or a successful build.
 
 ## Database isolation and migrations

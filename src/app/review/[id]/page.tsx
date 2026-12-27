@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 
 import { Poster } from '@/components/film/poster';
 import { LikeMark, Stars } from '@/components/film/stars';
@@ -21,6 +21,7 @@ import { getCurrentUser } from '@/server/auth/session';
 import { db } from '@/server/db';
 import { diaryEntries, diaryEntryTags, movies, reviewLikes, tags, users } from '@/server/db/schema';
 import { viewableSql } from '@/server/privacy';
+import { openReportedItem } from '@/server/reported-access';
 import { getComments } from '@/server/services/lists';
 import { isProfilePinned } from '@/server/services/profile-pins';
 
@@ -30,21 +31,25 @@ type Params = { params: Promise<{ id: string }> };
 
 async function loadReview(id: string, viewer: { id: string; role: 'member' | 'moderator' | 'admin' } | null) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const [row] = await db
+  const found = and(
+    eq(diaryEntries.id, id),
+    isNull(diaryEntries.deletedAt),
+    isNull(users.deletedAt),
+  );
+  const select = (visible?: SQL) => db
     .select({ entry: diaryEntries, movie: movies, author: users })
     .from(diaryEntries)
     .innerJoin(movies, eq(movies.id, diaryEntries.movieId))
     .innerJoin(users, eq(users.id, diaryEntries.userId))
-    .where(
-      and(
-        eq(diaryEntries.id, id),
-        isNull(diaryEntries.deletedAt),
-        isNull(users.deletedAt),
-        viewableSql(sql`${diaryEntries.visibility}`, sql`${diaryEntries.userId}`, viewer),
-      ),
-    )
+    .where(and(found, visible))
     .limit(1);
-  return row ?? null;
+
+  const [row] = await select(
+    viewableSql(sql`${diaryEntries.visibility}`, sql`${diaryEntries.userId}`, viewer),
+  );
+  if (row) return row;
+  if (!(await openReportedItem(viewer, 'review', id))) return null;
+  return (await select())[0] ?? null;
 }
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
@@ -89,7 +94,7 @@ export default async function ReviewPage({ params }: Params) {
       .from(diaryEntryTags)
       .innerJoin(tags, eq(tags.id, diaryEntryTags.tagId))
       .where(eq(diaryEntryTags.diaryEntryId, entry.id)),
-    getComments('review', entry.id),
+    getComments('review', entry.id, viewer?.id ?? null),
     viewer
       ? db
           .select({ userId: reviewLikes.userId })

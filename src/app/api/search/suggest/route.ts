@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { clubHref, filmHref, listHref, personHref, userHref } from '@/lib/links';
 import { getCurrentUser } from '@/server/auth/session';
 import { consumeRateLimit } from '@/server/rate-limit';
+import { visitorKey } from '@/server/request-ip';
 import { search } from '@/server/services/search';
 
 export const runtime = 'nodejs';
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
 
   const user = await getCurrentUser();
   try {
-    await consumeRateLimit('search', user?.id ?? 'anon');
+    await consumeRateLimit('search', user?.id ?? visitorKey(request.headers));
   } catch {
     return NextResponse.json({ groups: [], degraded: false, rateLimited: true }, { status: 429 });
   }

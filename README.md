@@ -23,7 +23,7 @@ the `nitrate` database schema keep the older name on purpose. Product copy comes
 - Recommendations, Tonight, taste comparison, taste circles and followed filmmakers.
 - Movie Clubs with optional themed rounds, sealed member picks, blind voting,
   random wheel selection, explicit manager overrides, screening polls, RSVP,
-  calendars, diary logging, ratings, discussion, reactions and optional Tenor GIFs.
+  calendars, diary logging, ratings, discussion, reactions and uploaded pictures or GIFs.
 - Network discovery with evidence thresholds and administrative feature controls.
 - Light/dark themes, responsive navigation, reduced motion and a PWA offline fallback.
 
@@ -52,7 +52,7 @@ including the unresolved club aggregate blind-rating gap.
 ## Stack and architecture
 
 Next.js 15.5.x (App Router), React 19, strict TypeScript, Tailwind CSS 4,
-PostgreSQL, Drizzle, custom sessions, TMDB, Resend and optional Tenor.
+PostgreSQL, Drizzle, custom sessions, TMDB and Resend.
 Use Node **20 or newer**; the lockfile is authoritative for dependency versions.
 
 ```text

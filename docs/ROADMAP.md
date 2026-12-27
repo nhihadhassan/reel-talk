@@ -14,8 +14,8 @@ measured checks and unresolved defects belong in [STATUS](STATUS.md).
   logging/editing, discussion and privacy. A unit/build pass is not this gate.
 - **Wire Network's daily evaluator.** The authenticated route exists;
   `vercel.json` schedules only the Movie Club job. Keep evidence gates meaningful.
-- **Verify provider configuration.** Check real TMDB data, email delivery and
-  optional Tenor behavior using configured environments; never rely on old
+- **Verify provider configuration.** Check real TMDB data and email delivery
+  using configured environments; never rely on old
   example-domain or provider-status claims.
 
 ## Product and operations

@@ -27,10 +27,12 @@ export function AdminUserTable({
   users,
   query,
   canSetRoles,
+  viewerId,
 }: {
   users: AdminUser[];
   query: string;
   canSetRoles: boolean;
+  viewerId: string;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -104,7 +106,12 @@ export function AdminUserTable({
                     <Button
                       variant={user.suspended ? 'outline' : 'danger'}
                       size="sm"
-                      disabled={pending || user.deleted}
+                      disabled={
+                        pending ||
+                        user.deleted ||
+                        user.id === viewerId ||
+                        (user.role !== 'member' && !canSetRoles)
+                      }
                       onClick={() =>
                         startTransition(async () => {
                           const result = await toggleSuspensionAction(
@@ -124,7 +131,7 @@ export function AdminUserTable({
                     {canSetRoles ? (
                       <select
                         value={user.role}
-                        disabled={pending}
+                        disabled={pending || user.id === viewerId}
                         onChange={(event) =>
                           startTransition(async () => {
                             const result = await setUserRoleAction(

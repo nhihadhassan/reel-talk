@@ -16,6 +16,7 @@ export default async function AdminUsersPage({
   return (
     <AdminUserTable
       canSetRoles={moderator.role === 'admin'}
+      viewerId={moderator.id}
       query={q ?? ''}
       users={users.map((user) => ({
         id: user.id,

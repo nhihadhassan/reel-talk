@@ -27,7 +27,7 @@ labels on the profile's recent-diary snippets. It does not add a new SQL migrati
 | Database schema | Read-only inspection confirmed all ten theme, override and discussion columns; no production SQL changes |
 | Database integrations | 29 integration cases skipped because no isolated test URL was supplied; missing-URL migration guard refused before connection |
 | Signed-in journeys | Not browser-tested in this pass |
-| Providers | Real email delivery and Tenor search not exercised |
+| Providers | Real email delivery not exercised |
 | Physical devices / assistive technology | Not verified in this pass |
 
 A successful build is not proof of database behavior, email delivery, Network
@@ -45,7 +45,7 @@ eligibility, offline editing, VoiceOver or physical-device correctness.
   scheduled in `vercel.json`. Auto gates require daily eligible evidence.
 - **Weekly timing:** the daily 17:00 UTC cron selects due rounds by local
   weekday; the stored hour does not provide hourly timing.
-- **Conditional GIF/email:** Tenor needs its key; real email needs a configured
+- **Conditional email:** real email needs a configured
   provider and verified sender. Console logging is not delivery.
 - **PWA scope:** install/service-worker/offline fallback exist; full offline
   data editing and push notifications do not.

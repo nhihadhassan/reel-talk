@@ -11,14 +11,13 @@ import { inputClass } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
 import { UserChip } from '@/components/user/avatar';
 import { cn, relativeTime } from '@/lib/utils';
-import { deleteDiscussionPostAction, postDiscussionAction, revealScreeningDiscussionAction, searchDiscussionGifsAction, toggleDiscussionReactionAction, updateDiscussionPostAction } from '@/server/actions/clubs';
+import { deleteDiscussionPostAction, postDiscussionAction, revealScreeningDiscussionAction, toggleDiscussionReactionAction, updateDiscussionPostAction } from '@/server/actions/clubs';
 import { uploadImageAction } from '@/server/actions/media';
 
 type Post = {
   id: string;
   body: string;
   isReview: boolean;
-  gifUrl: string | null;
   containsSpoilers: boolean;
   createdAt: string;
   editedAt: string | null;
@@ -141,12 +140,6 @@ function Thread({
   const [reporting, setReporting] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [imageAssetId, setImageAssetId] = useState<string | null>(null);
-  const [gifUrl, setGifUrl] = useState<string | null>(null);
-  const [gifPickerOpen, setGifPickerOpen] = useState(false);
-  const [gifQuery, setGifQuery] = useState('');
-  const [gifResults, setGifResults] = useState<{ id: string; description: string; previewUrl: string; gifUrl: string }[]>([]);
-  const [gifSearchConfigured, setGifSearchConfigured] = useState<boolean | null>(null);
-  const [gifSearchPending, setGifSearchPending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -161,19 +154,7 @@ function Thread({
     repliesByParent.set(post.parentId, list);
   }
 
-  async function searchGifs(query = gifQuery) {
-    setGifSearchPending(true);
-    const result = await searchDiscussionGifsAction({ screeningId, query: query.trim() || undefined });
-    setGifSearchPending(false);
-    if (!result.ok) {
-      toast({ message: result.error, tone: 'error' });
-      return;
-    }
-    setGifSearchConfigured(result.data.configured);
-    setGifResults(result.data.gifs);
-  }
-
-  async function attachGifFile(file: File) {
+  async function attachImage(file: File) {
     const limit = file.type === 'image/gif' ? 2 * 1024 * 1024 : 8 * 1024 * 1024;
     if (file.size > limit) {
       toast({ message: file.type === 'image/gif' ? 'That GIF is too large (2MB max).' : 'That image is too large (8MB max).', tone: 'error' });
@@ -186,7 +167,6 @@ function Thread({
       if (!result.ok) toast({ message: result.error, tone: 'error' });
       else {
         setImageAssetId(result.data.assetId);
-        setGifUrl(null);
       }
     } catch {
       toast({ message: 'We could not read that image.', tone: 'error' });
@@ -196,7 +176,7 @@ function Thread({
   }
 
   function submit() {
-    if (!body.trim() && !imageAssetId && !gifUrl) return;
+    if (!body.trim() && !imageAssetId) return;
     startTransition(async () => {
       const textBody = imageAssetId ? body.trim().slice(0, 4950) : body.trim();
       const postBody = `${textBody}${imageAssetId ? `${textBody ? '\n' : ''}[[image:${imageAssetId}]]` : ''}`;
@@ -208,7 +188,6 @@ function Thread({
         body: postBody,
         containsSpoilers: spoilers,
         isReview: postKind === 'review' && !replyTo,
-        gifUrl,
       });
       if (!result.ok) {
         toast({ message: result.error, tone: 'error' });
@@ -218,7 +197,6 @@ function Thread({
       setSpoilers(false);
       setReplyTo(null);
       setImageAssetId(null);
-      setGifUrl(null);
       setPostKind('comment');
       await onPosted();
       router.refresh();
@@ -325,7 +303,6 @@ function Thread({
           <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-line px-3 text-sm text-muted transition-colors hover:bg-surface-hover hover:text-text disabled:opacity-50">
             <ImageIcon className="h-4 w-4" />{uploading ? 'Adding…' : 'Photo or GIF'}
           </button>
-          <button type="button" onClick={() => { setGifPickerOpen((open) => !open); if (!gifPickerOpen) void searchGifs(''); }} className="min-h-10 rounded-md border border-line px-3 text-sm text-muted transition-colors hover:bg-surface-hover hover:text-text" aria-expanded={gifPickerOpen}>Find a GIF</button>
           <label className="ml-auto flex min-h-10 cursor-pointer items-center gap-2 px-1 text-xs text-muted">
             <input type="checkbox" checked={spoilers} onChange={(event) => setSpoilers(event.target.checked)} className="h-4 w-4 accent-[var(--amber)]" />
             Contains spoilers
@@ -334,41 +311,18 @@ function Thread({
         <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = '';
-          if (file) void attachGifFile(file);
+          if (file) void attachImage(file);
         }} />
 
-        {gifPickerOpen ? (
-          <div className="mt-3 rounded-md border border-line bg-canvas p-3" aria-label="GIF search">
-            <form onSubmit={(event) => { event.preventDefault(); void searchGifs(); }} className="flex gap-2">
-              <input value={gifQuery} onChange={(event) => setGifQuery(event.target.value)} placeholder="Search GIFs" aria-label="Search GIFs" className={cn(inputClass, 'min-w-0 flex-1')} />
-              <Button type="submit" variant="outline" size="sm" disabled={gifSearchPending}>{gifSearchPending ? 'Searching…' : 'Search'}</Button>
-            </form>
-            {gifSearchConfigured === false ? (
-              <p className="mt-3 text-sm text-muted">GIF search is not connected yet. You can add a GIF file from your device above.</p>
-            ) : gifSearchPending ? (
-              <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4" aria-label="Loading GIFs">{Array.from({ length: 8 }, (_, index) => <div key={index} className="aspect-square animate-pulse rounded bg-surface" />)}</div>
-            ) : gifResults.length ? (
-              <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
-                {gifResults.map((gif) => (
-                  <button key={gif.id} type="button" onClick={() => { setGifUrl(gif.gifUrl); setImageAssetId(null); setGifPickerOpen(false); }} aria-label={`Choose GIF: ${gif.description}`} className="overflow-hidden rounded border border-line outline-none transition-transform active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ember">
-                    <Image src={gif.previewUrl} alt={gif.description} width={180} height={140} unoptimized className="h-24 w-full object-cover" />
-                  </button>
-                ))}
-              </div>
-            ) : gifSearchConfigured ? <p className="mt-3 text-sm text-muted">No GIFs found. Try another search.</p> : null}
-            {gifSearchConfigured ? <p className="mt-2 text-right text-xs text-dim">GIFs by Tenor</p> : null}
-          </div>
-        ) : null}
-
-        {imageAssetId || gifUrl ? (
+        {imageAssetId ? (
           <div className="relative mt-3 h-24 w-32 overflow-hidden rounded-md border border-line">
-            <Image src={imageAssetId ? `/media/${imageAssetId}` : gifUrl!} alt="Selected attachment preview" fill sizes="128px" className="object-cover" unoptimized />
-            <button type="button" onClick={() => { setImageAssetId(null); setGifUrl(null); }} aria-label="Remove attachment" className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-canvas/90 text-text">×</button>
+            <Image src={`/media/${imageAssetId}`} alt="Selected attachment preview" fill sizes="128px" className="object-cover" unoptimized />
+            <button type="button" onClick={() => setImageAssetId(null)} aria-label="Remove attachment" className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-canvas/90 text-text">×</button>
           </div>
         ) : null}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-dim">{postKind === 'review' && !replyTo ? 'Shared with members of this club.' : 'Keep the conversation kind and spoiler aware.'}</p>
-          <Button variant="primary" size="sm" disabled={pending || uploading || (!body.trim() && !imageAssetId && !gifUrl)} onClick={submit}>
+          <Button variant="primary" size="sm" disabled={pending || uploading || (!body.trim() && !imageAssetId)} onClick={submit}>
             {pending ? 'Sharing…' : replyTo ? 'Post reply' : postKind === 'review' ? 'Share review' : 'Post comment'}
           </Button>
         </div>
@@ -449,7 +403,7 @@ function PostRow({
           <label className="flex min-h-10 items-center gap-2 text-xs text-muted"><input type="checkbox" checked={editSpoilers} onChange={(event) => setEditSpoilers(event.target.checked)} className="h-4 w-4 accent-[var(--amber)]" />Contains spoilers</label>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>Cancel</Button>
-            <Button variant="primary" size="sm" disabled={pending || (!editBody.trim() && !post.gifUrl)} onClick={() => startTransition(async () => {
+            <Button variant="primary" size="sm" disabled={pending || !editBody.trim()} onClick={() => startTransition(async () => {
               const result = await updateDiscussionPostAction({ postId: post.id, screeningId, clubSlug, body: editBody, containsSpoilers: editSpoilers });
               if (!result.ok) { toast({ message: result.error, tone: 'error' }); return; }
               setEditing(false);
@@ -458,7 +412,7 @@ function PostRow({
           </div>
         </div>
       ) : revealed ? (
-        <PostBody body={post.body} gifUrl={post.gifUrl} isReview={post.isReview} />
+        <PostBody body={post.body} isReview={post.isReview} />
       ) : (
         <button
           type="button"
@@ -524,14 +478,13 @@ function PostRow({
 
 const IMAGE_MARKER = /\[\[image:([0-9a-f-]{36})\]\]/i;
 
-function PostBody({ body, gifUrl, isReview }: { body: string; gifUrl: string | null; isReview: boolean }) {
+function PostBody({ body, isReview }: { body: string; isReview: boolean }) {
   const match = IMAGE_MARKER.exec(body);
   const text = body.replace(IMAGE_MARKER, '').trim();
   return <div className={cn('mt-1.5', isReview && 'rounded-md border-l-2 border-ember/50 pl-3')}>
     {isReview ? <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ember">Club review</p> : null}
     {text ? <p className="break-words whitespace-pre-wrap text-[0.9375rem] leading-relaxed text-muted [overflow-wrap:anywhere]">{text}</p> : null}
     {match ? <div className="relative mt-2 aspect-[4/3] max-w-sm overflow-hidden rounded-lg border border-line"><Image src={`/media/${match[1]}`} alt="Discussion attachment" fill sizes="(max-width: 640px) 80vw, 384px" className="object-cover" unoptimized /></div> : null}
-    {gifUrl ? <div className="relative mt-2 aspect-video max-w-sm overflow-hidden rounded-lg border border-line bg-surface"><Image src={gifUrl} alt="GIF shared in the club discussion" fill sizes="(max-width: 640px) 80vw, 384px" className="object-contain" unoptimized /></div> : null}
   </div>;
 }
 

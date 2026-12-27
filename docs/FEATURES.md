@@ -134,7 +134,7 @@ directory.
   aggregates; see [STATUS](STATUS.md).
 - Private per-screening discussion after the night is marked watched: review
   posts, replies, editing, deletion, emoji reactions and spoiler gates
-- Optional Tenor GIF search and attachments; search needs `TENOR_API_KEY`
+- Photo and GIF attachments uploaded from the device
 - Post-screening diary entry editing keeps the existing entry instead of
   inventing another viewing; linked logging checks membership and the film
 - Completed movie nights reject manager result corrections

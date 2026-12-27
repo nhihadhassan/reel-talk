@@ -19,6 +19,7 @@ import {
 import { actionGuard, NotFoundError, type ActionResult } from '@/server/errors';
 import { flushEmailQueue, type FlushResult } from '@/server/email/queue';
 import { ensureMovieDetails } from '@/server/movies/catalog';
+import { assertCanSetRole, assertCanSuspend } from '@/server/moderation-rules';
 import { notify } from '@/server/services/notifications';
 
 const resolutionSchema = z.object({
@@ -44,6 +45,16 @@ export async function resolveReportAction(
 
     const [report] = await db.select().from(reports).where(eq(reports.id, parsed.reportId)).limit(1);
     if (!report) throw new NotFoundError('That report no longer exists.');
+
+    const changesSuspension = parsed.action === 'suspend_user' || parsed.action === 'unsuspend_user';
+    if (changesSuspension && report.subjectOwnerId) {
+      const [owner] = await db
+        .select({ id: users.id, role: users.role })
+        .from(users)
+        .where(eq(users.id, report.subjectOwnerId))
+        .limit(1);
+      if (owner) assertCanSuspend(moderator, owner);
+    }
 
     await db.transaction(async (tx) => {
       await tx
@@ -149,10 +160,7 @@ export async function setUserRoleAction(
 ): Promise<ActionResult<null>> {
   return actionGuard(async () => {
     const moderator = await requireAdmin();
-    if (moderator.role !== 'admin') {
-      const { PermissionError } = await import('@/server/errors');
-      throw new PermissionError('Only admins can change roles.');
-    }
+    assertCanSetRole(moderator, userId);
     await db.update(users).set({ role }).where(eq(users.id, userId));
     await db.insert(moderationActions).values({
       actorUserId: moderator.id,
@@ -174,6 +182,7 @@ export async function toggleSuspensionAction(
     const moderator = await requireAdmin();
     const [target] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     if (!target) throw new NotFoundError('No such user.');
+    assertCanSuspend(moderator, target);
 
     const suspended = !target.suspendedAt;
     await db

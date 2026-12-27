@@ -359,7 +359,21 @@ export async function ensureMovieDetails(
     throw new NotFoundError('We could not find that film.');
   }
 
-  const movie = await db.transaction(async (tx) => {
+  const movie = await saveDetails(detail);
+
+  // Store the "similar" films too so related-film rails survive an outage.
+  if (detail.similar.length) {
+    await Promise.all(
+      detail.similar.slice(0, 8).map((s) => upsertMovieFromSummary(s).catch(() => undefined)),
+    );
+  }
+
+  return { movie, detail, degraded };
+}
+
+/** Writes one film's full record: its own fields, genres and credits. */
+async function saveDetails(detail: ProviderMovieDetail, seenAt = new Date()): Promise<Movie> {
+  return db.transaction(async (tx) => {
     const saved = await upsertMovieFromSummary(detail, tx);
 
     await tx
@@ -367,7 +381,7 @@ export async function ensureMovieDetails(
       .set({
         ...detailValues(detail),
         detailsFetchedAt: new Date(),
-        updatedAt: new Date(),
+        updatedAt: seenAt,
       })
       .where(eq(movies.id, saved.id));
 
@@ -427,15 +441,45 @@ export async function ensureMovieDetails(
     const [fresh] = await tx.select().from(movies).where(eq(movies.id, saved.id)).limit(1);
     return fresh;
   });
+}
 
-  // Store the "similar" films too so related-film rails survive an outage.
-  if (detail.similar.length) {
-    await Promise.all(
-      detail.similar.slice(0, 8).map((s) => upsertMovieFromSummary(s).catch(() => undefined)),
-    );
+/** False for a film we only ever held a summary of. */
+export async function hasStoredCredits(movieId: string): Promise<boolean> {
+  const rows = await db
+    .select({ movieId: credits.movieId })
+    .from(credits)
+    .where(eq(credits.movieId, movieId))
+    .limit(1);
+  return rows.length > 0;
+}
+
+/**
+ * Replaces our copy of a film because it is getting old, not because somebody
+ * looked at it, so `updatedAt` (when it was last shown) stays as it was.
+ */
+export async function replaceStoredFilm(
+  movie: Movie,
+  detail: ProviderMovieDetail | null,
+): Promise<void> {
+  if (detail && (await hasStoredCredits(movie.id))) {
+    await saveDetails(detail, movie.updatedAt);
+    return;
   }
 
-  return { movie, detail, degraded };
+  // Credits take most of the space, so a film nobody has opened still does
+  // without. Dating it as stale makes a member's first visit fetch them.
+  const staleAlready = new Date(Date.now() - DETAIL_TTL_MS);
+  await db.transaction(async (tx) => {
+    if (detail) await upsertMovieFromSummary(detail, tx);
+    await tx
+      .update(movies)
+      .set({
+        ...(detail ? detailValues(detail) : {}),
+        detailsFetchedAt: staleAlready,
+        updatedAt: movie.updatedAt,
+      })
+      .where(eq(movies.id, movie.id));
+  });
 }
 
 function dedupeBy<T>(items: T[], key: (item: T) => string): T[] {

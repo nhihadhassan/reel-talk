@@ -1367,6 +1367,7 @@ export const clubDiscussionPosts = nitrate.table(
       .references(() => users.id, { onDelete: 'cascade' }),
     body: text('body').notNull(),
     isReview: boolean('is_review').notNull().default(false),
+    /** Unused since GIF search was removed; GIFs are uploaded as pictures. */
     gifUrl: text('gif_url'),
     containsSpoilers: boolean('contains_spoilers').notNull().default(false),
     replyCount: integer('reply_count').notNull().default(0),

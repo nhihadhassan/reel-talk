@@ -4,6 +4,7 @@ import { env } from '@/env';
 import { pruneExpiredSessions } from '@/server/auth/session';
 import { flushEmailQueue } from '@/server/email/queue';
 import { CATALOGUE_LIMITS, pruneCatalogue } from '@/server/movies/cleanup';
+import { FILM_REFRESH, refreshOldFilms } from '@/server/movies/refresh';
 import { pruneRateLimits } from '@/server/rate-limit';
 import { dispatchScreeningReminders, openDueWeeklyRounds } from '@/server/services/clubs';
 
@@ -13,6 +14,8 @@ export const maxDuration = 60;
 
 /** Cleanup must be done by this point, leaving room for a last slow batch. */
 const CLEANUP_ENDS_MS = 45_000;
+/** Refreshing films gets what is left, and stops in time to answer. */
+const REFRESH_ENDS_MS = 50_000;
 
 /**
  * Daily job behind the weekly ritual on Vercel Hobby.
@@ -22,7 +25,8 @@ const CLEANUP_ENDS_MS = 45_000;
  * schedule on Vercel Pro. This job also drains the outbox, the retry path
  * for anything a previous run could not deliver, and prunes expired operational
  * records so housekeeping does not depend on user traffic. Catalogue cleanup
- * runs last and cannot fail the job: rounds and emails matter more.
+ * and film refreshes run last and cannot fail the job: rounds and emails matter
+ * more.
  */
 export async function GET(request: Request) {
   const secret = env.cronSecret;
@@ -50,6 +54,12 @@ export async function GET(request: Request) {
       console.error('[cron] catalogue cleanup failed', error);
       return null;
     });
+    const refresh = await refreshOldFilms({
+      budgetMs: Math.min(FILM_REFRESH.budgetMs, REFRESH_ENDS_MS - (Date.now() - started)),
+    }).catch((error) => {
+      console.error('[cron] film refresh failed', error);
+      return null;
+    });
 
     return NextResponse.json({
       ok: true,
@@ -59,6 +69,7 @@ export async function GET(request: Request) {
       email: mail,
       housekeeping: true,
       catalogue,
+      refresh,
       ms: Date.now() - started,
     });
   } catch (error) {

@@ -52,8 +52,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       db
         .select({ id: lists.id, updatedAt: lists.updatedAt })
         .from(lists)
+        .innerJoin(users, eq(users.id, lists.userId))
         .where(
-          and(eq(lists.visibility, 'public'), isNull(lists.deletedAt), gte(lists.itemCount, 1)),
+          and(
+            eq(lists.visibility, 'public'),
+            isNull(lists.deletedAt),
+            isNull(users.suspendedAt),
+            gte(lists.itemCount, 1),
+          ),
         )
         .orderBy(desc(lists.updatedAt))
         .limit(5_000),

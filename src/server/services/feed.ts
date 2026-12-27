@@ -162,10 +162,12 @@ export async function getHomeFeed(
     : sql`${activityEvents.visibility} = 'public'`;
 
   // Ratings, likes and watches carry no visibility of their own, so the
-  // profile's setting decides who sees them. Staff get no exception here.
-  const profileVisibility = viewer
-    ? visibilitySql(sql`${users.profileVisibility}`, sql`${users.id}`, { id: viewer.id, role: 'member' })
-    : visibilitySql(sql`${users.profileVisibility}`, sql`${users.id}`, null);
+  // profile's setting decides who sees them.
+  const profileVisibility = visibilitySql(
+    sql`${users.profileVisibility}`,
+    sql`${users.id}`,
+    viewer,
+  );
 
   const rows = await db
     .select({

@@ -1,5 +1,7 @@
 'use server';
 
+import { createHash } from 'node:crypto';
+
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -21,7 +23,8 @@ import { sessions, users } from '@/server/db/schema';
 import { passwordResetEmail } from '@/server/email/templates';
 import { mailTransport } from '@/server/email/transport';
 import { actionGuard, RateLimitError, ValidationError, type ActionResult } from '@/server/errors';
-import { consumeRateLimit } from '@/server/rate-limit';
+import { clearRateLimit, consumeRateLimit } from '@/server/rate-limit';
+import { visitorKey } from '@/server/request-ip';
 
 const RESERVED_USERNAMES = new Set([
   'admin',
@@ -95,7 +98,7 @@ export async function signupAction(input: unknown): Promise<ActionResult<{ next:
     }
     const { email, username, displayName, password, inviteCode } = parsed.data;
 
-    await consumeRateLimit('signup', normaliseIp(await headers()));
+    await consumeRateLimit('signup', visitorKey(await headers()));
 
     const existing = await db
       .select({ id: users.id, email: users.email, username: users.username })
@@ -140,7 +143,7 @@ export async function loginAction(input: unknown): Promise<ActionResult<{ next: 
       throw new ValidationError('Please fix the highlighted fields.', fieldErrors(parsed.error));
     }
     const { identifier, password } = parsed.data;
-    await consumeRateLimit('login', normaliseIp(await headers()));
+    await consumeRateLimit('login', visitorKey(await headers()));
 
     const [user] = await db
       .select()
@@ -149,6 +152,12 @@ export async function loginAction(input: unknown): Promise<ActionResult<{ next: 
         sql`lower(${users.email}) = ${identifier.toLowerCase()} or lower(${users.username}) = ${identifier.toLowerCase()}`,
       )
       .limit(1);
+
+    // Counted per account as well, so guesses spread over many addresses still
+    // run out. Names that match nobody are counted too, or the limit would say
+    // which accounts exist.
+    const account = user?.id ?? unknownAccountKey(identifier);
+    await consumeRateLimit('login_account', account);
 
     if (!user) {
       // Spend the same CPU as a real verify so timing reveals nothing.
@@ -168,9 +177,14 @@ export async function loginAction(input: unknown): Promise<ActionResult<{ next: 
       });
     }
 
+    await clearRateLimit('login_account', account);
     await createSession(user.id, (await headers()).get('user-agent'));
     return { next: user.onboardingCompletedAt ? '/' : '/onboarding' };
   });
+}
+
+function unknownAccountKey(identifier: string): string {
+  return createHash('sha256').update(identifier.toLowerCase()).digest('hex').slice(0, 32);
 }
 
 const resetRequestSchema = z.object({
@@ -187,7 +201,7 @@ export async function requestPasswordResetAction(input: unknown): Promise<Action
     if (!parsed.success) {
       throw new ValidationError('Please fix the highlighted fields.', fieldErrors(parsed.error));
     }
-    await consumeRateLimit('password_reset', normaliseIp(await headers()));
+    await consumeRateLimit('password_reset', visitorKey(await headers()));
     after(() => sendPasswordReset(parsed.data.identifier));
     return null;
   });
@@ -232,7 +246,7 @@ export async function resetPasswordAction(input: unknown): Promise<ActionResult<
     }
     const { token, password } = parsed.data;
     const requestHeaders = await headers();
-    await consumeRateLimit('password_reset_confirm', normaliseIp(requestHeaders));
+    await consumeRateLimit('password_reset_confirm', visitorKey(requestHeaders));
 
     const expired = () =>
       new ValidationError('This link has expired or was already used. Ask for a new one.');
@@ -259,6 +273,7 @@ export async function resetPasswordAction(input: unknown): Promise<ActionResult<
       return rows.length > 0;
     });
     if (!changed) throw expired();
+    await clearRateLimit('login_account', user.id);
 
     await createSession(user.id, requestHeaders.get('user-agent'));
     return { next: user.onboardingCompletedAt ? '/' : '/onboarding' };
@@ -278,18 +293,33 @@ export async function signOutEverywhereAction(): Promise<ActionResult<null>> {
   });
 }
 
+const deleteAccountSchema = z.object({
+  confirmation: z.string().max(100),
+  password: z.string().min(1, 'Enter your password.').max(200),
+});
+
 /**
  * Soft-deletes the account: the row survives so moderation history, club
  * ownership transfers and shared club records do not collapse, but every piece
  * of identifying data is scrubbed and all sessions die.
  */
-export async function deleteAccountAction(confirmation: string): Promise<ActionResult<null>> {
+export async function deleteAccountAction(input: unknown): Promise<ActionResult<null>> {
   return actionGuard(async () => {
     const user = await requireUser();
+    const parsed = deleteAccountSchema.safeParse(input);
+    if (!parsed.success) {
+      throw new ValidationError('Please fix the highlighted fields.', fieldErrors(parsed.error));
+    }
+    const { confirmation, password } = parsed.data;
     if (confirmation.trim().toLowerCase() !== user.username.toLowerCase()) {
       throw new ValidationError('Type your username exactly to confirm.', {
         confirmation: 'That does not match your username.',
       });
+    }
+    // A signed-in phone left on a table must not be enough to erase an account.
+    await consumeRateLimit('login_account', user.id);
+    if (!(await verifyPassword(password, user.passwordHash))) {
+      throw new ValidationError('That password is not right.', { password: 'Incorrect password.' });
     }
 
     const suffix = user.id.slice(0, 8);
@@ -313,12 +343,4 @@ export async function deleteAccountAction(confirmation: string): Promise<ActionR
     await destroyAllSessions(user.id);
     return null;
   });
-}
-
-function normaliseIp(headerList: Headers): string {
-  return (
-    headerList.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    headerList.get('x-real-ip') ||
-    'unknown'
-  );
 }

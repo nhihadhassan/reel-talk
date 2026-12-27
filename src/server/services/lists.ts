@@ -22,7 +22,8 @@ import {
   type List,
 } from '@/server/db/schema';
 import { ConflictError, NotFoundError, PermissionError, ValidationError } from '@/server/errors';
-import { notBlockedSql, viewableSql, type Viewer } from '@/server/privacy';
+import { notBlockedSql, notSuspendedSql, viewableSql, type Viewer } from '@/server/privacy';
+import { openReportedItem } from '@/server/reported-access';
 import { assertCanInteractWith } from '@/server/privacy';
 import { notify } from '@/server/services/notifications';
 
@@ -111,6 +112,7 @@ export async function getListDetail(listId: string, viewer: Viewer): Promise<Lis
               viewableSql(sql`${lists.visibility}`, sql`${lists.userId}`, viewer),
               and(
                 notBlockedSql(sql`${lists.userId}`, viewer.id),
+                notSuspendedSql(sql`${lists.userId}`, viewer.id),
                 sql`exists (
                   select 1 from ${listCollaborators} lc
                   where lc.list_id = ${lists.id} and lc.user_id = ${viewer.id} and lc.can_edit
@@ -121,7 +123,9 @@ export async function getListDetail(listId: string, viewer: Viewer): Promise<Lis
       ),
     )
     .limit(1);
-  if (!visible) throw new PermissionError('This list is private.');
+  if (!visible && !(await openReportedItem(viewer, 'list', listId))) {
+    throw new PermissionError('This list is private.');
+  }
 
   const items = await db
     .select({
@@ -773,6 +777,7 @@ export async function getListLibrary(
           eq(listLikes.userId, userId),
           eq(lists.visibility, 'public'),
           isNull(lists.deletedAt),
+          isNull(users.suspendedAt),
           query ? or(ilike(lists.title, `%${query}%`), ilike(lists.description, `%${query}%`)) : undefined,
         )).orderBy(...order).limit(options.limit ?? 80)
       : await db.select(select).from(lists).innerJoin(users, eq(users.id, lists.userId)).where(and(
@@ -814,6 +819,7 @@ export async function getPopularLists(viewer: Viewer, limit = 12) {
       and(
         isNull(lists.deletedAt),
         isNull(users.deletedAt),
+        isNull(users.suspendedAt),
         eq(lists.visibility, 'public'),
         sql`${lists.itemCount} > 0`,
       ),
@@ -846,7 +852,11 @@ export async function getPopularLists(viewer: Viewer, limit = 12) {
   }));
 }
 
-export async function getComments(subjectType: 'review' | 'list', subjectId: string) {
+export async function getComments(
+  subjectType: 'review' | 'list',
+  subjectId: string,
+  viewerId: string | null,
+) {
   return db
     .select({
       id: comments.id,
@@ -867,6 +877,7 @@ export async function getComments(subjectType: 'review' | 'list', subjectId: str
         eq(comments.subjectType, subjectType),
         eq(comments.subjectId, subjectId),
         isNull(comments.deletedAt),
+        notSuspendedSql(sql`${comments.userId}`, viewerId),
       ),
     )
     .orderBy(asc(comments.createdAt))

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 /**
- * Integration tests only — `src/server/integration.test.ts` against a real
+ * Integration tests only — the files listed under `include`, against a real
  * database. Opt-in via `npm run test:integration`. Requires TEST_DATABASE_URL
  * (see test/setup-db.ts, which also refuses to run if it equals
  * DATABASE_URL); without it the suite skips itself entirely rather than
@@ -22,6 +22,6 @@ export default defineConfig({
     testTimeout: 60_000,
     hookTimeout: 60_000,
     fileParallelism: false,
-    include: ['src/server/integration.test.ts'],
+    include: ['src/server/integration.test.ts', 'src/server/safety.integration.test.ts'],
   },
 });
