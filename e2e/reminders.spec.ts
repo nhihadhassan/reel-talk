@@ -73,10 +73,9 @@ test('a member turns reminders on, and the next person on the phone does not get
   expect(await phone.evaluate(() => localStorage.getItem('test-push-subscription'))).toBeNull();
 });
 
-test('a reminder shows on the phone', async ({ newVisitor }) => {
+test('a reminder that arrives is shown', async ({ newVisitor }) => {
   const phone = await newVisitor({ phone: true });
-  const origin = new URL(test.info().project.use.baseURL!).origin;
-  await phone.context().grantPermissions(['notifications'], { origin });
+  const { origin } = new URL(test.info().project.use.baseURL!);
   const browser = await phone.context().newCDPSession(phone);
   const registered = new Promise<string>((resolve) =>
     browser.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => {
@@ -88,15 +87,22 @@ test('a reminder shows on the phone', async ({ newVisitor }) => {
   await phone.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
+
+  // The browser GitHub runs refuses every notification, so record what we ask it to show.
+  const [worker] = phone.context().serviceWorkers();
+  await worker.evaluate(() => {
+    const scope = globalThis as unknown as { shown: unknown[]; registration: ServiceWorkerRegistration };
+    scope.shown = [];
+    scope.registration.showNotification = async (title, options) => {
+      scope.shown.push({ title, body: options?.body, tag: options?.tag, data: options?.data });
+    };
+  });
   await browser.send('ServiceWorker.deliverPushMessage', {
     origin,
     registrationId: await registered,
     data: JSON.stringify({ title: 'Time to vote', body: 'Voting is open', url: '/clubs', tag: 'vote' }),
   });
-  const shown = () =>
-    phone.evaluate(async () => {
-      const registration = await navigator.serviceWorker.ready;
-      return (await registration.getNotifications()).map(({ title, body, data }) => ({ title, body, data }));
-    });
-  await expect.poll(shown).toEqual([{ title: 'Time to vote', body: 'Voting is open', data: { url: '/clubs' } }]);
+  await expect
+    .poll(() => worker.evaluate(() => (globalThis as unknown as { shown: unknown[] }).shown))
+    .toEqual([{ title: 'Time to vote', body: 'Voting is open', tag: 'vote', data: { url: '/clubs' } }]);
 });
