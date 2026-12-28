@@ -50,8 +50,8 @@ catalogue; real personal and club workflows require a database.
 | `EMAIL_FROM` | Sender name/address; verify the domain with the email provider |
 | `SIGNUPS_CLOSED` | `true` stops new accounts; takes effect on the next deployment |
 | `SIGNUP_LIMIT` | New accounts allowed on top of the original members; default 10 |
-| `CLERK_SIGN_IN` | `true` switches sign-in to Clerk; needs both keys below and a new deployment |
-| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk's public key |
+| `CLERK_SIGN_IN` | `true` switches sign-in to Clerk; needs the keys below and a new deployment |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk's public key; the live site has its own built in, so only set this elsewhere |
 | `CLERK_SECRET_KEY` | Clerk's secret key; server only |
 | `CRON_SECRET` | Bearer secret; production cron fails closed when missing |
 | `NEXT_PUBLIC_SITE_URL` | Canonical origin for invites, metadata and outgoing links; set explicitly |
@@ -61,7 +61,7 @@ catalogue; real personal and club workflows require a database.
 
 ### Clerk sign-in
 
-Off unless `CLERK_SIGN_IN` is `true` and both keys are set. Clerk proves who
+Off unless `CLERK_SIGN_IN` is `true` and the keys are set. Clerk proves who
 someone is and the server swaps that proof for a normal Reel Talk session, so
 pages and actions do not know which system is in use.
 

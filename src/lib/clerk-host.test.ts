@@ -20,6 +20,14 @@ describe('Clerk switch', () => {
     expect(clerkPublicKey({ ...all, CLERK_SIGN_IN: 'false' })).toBeNull();
   });
 
+  it('knows the live site key, but only there and only when switched on', () => {
+    const live = { CLERK_SIGN_IN: 'true', CLERK_SECRET_KEY: 'secret', VERCEL_ENV: 'production' };
+    expect(clerkHost(clerkPublicKey(live)!)).toBe('clerk.reeltalk.nhihadhassan.ca');
+    expect(clerkPublicKey({ ...live, VERCEL_ENV: 'preview' })).toBeNull();
+    expect(clerkPublicKey({ ...live, CLERK_SIGN_IN: undefined })).toBeNull();
+    expect(clerkPublicKey({ ...live, CLERK_SECRET_KEY: undefined })).toBeNull();
+  });
+
   it('opens the page rules to Clerk only when it is on', () => {
     expect(contentSecurityPolicy(false)).not.toMatch(/clerk|cloudflare|undefined|null/);
     expect(contentSecurityPolicy(false)).toContain("frame-src 'none'");
