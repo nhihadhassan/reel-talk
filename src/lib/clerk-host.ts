@@ -6,9 +6,13 @@ export function clerkHost(publishableKey: string): string | null {
   return host ?? null;
 }
 
+/** Reel Talk's live key. Public by design: every sign-in page contains it. Used on the live site only. */
+const LIVE_KEY = 'pk_live_Y2xlcmsucmVlbHRhbGsubmhpaGFkaGFzc2FuLmNhJA==';
+
 /** Clerk's public key when Clerk sign-in is switched on, else null and the site uses its own passwords. */
 export function clerkPublicKey(vars: Record<string, string | undefined>): string | null {
-  const key = vars.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim();
+  const live = vars.VERCEL_ENV === 'production' ? LIVE_KEY : undefined;
+  const key = vars.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim() || live;
   const on = vars.CLERK_SIGN_IN?.trim().toLowerCase() === 'true';
   return on && key && vars.CLERK_SECRET_KEY?.trim() && clerkHost(key) ? key : null;
 }
