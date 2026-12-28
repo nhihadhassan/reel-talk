@@ -10,9 +10,7 @@ import * as schema from './schema';
 export * as schema from './schema';
 
 declare global {
-  // eslint-disable-next-line no-var
   var __nitrateSql: ReturnType<typeof postgres> | undefined;
-  // eslint-disable-next-line no-var
   var __nitrateDb: PostgresJsDatabase<typeof schema> | undefined;
 }
 

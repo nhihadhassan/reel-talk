@@ -8,6 +8,8 @@ const clerkKey = clerkPublicKey(process.env);
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Stops `next dev` writing its own AGENTS.md into the repository.
+  agentRules: false,
   images: {
     // Artwork comes straight from TMDB's CDN; Vercel's optimizer is not used.
     loader: 'custom',
@@ -17,6 +19,7 @@ const nextConfig: NextConfig = {
     imageSizes: [64, 92, 120, 154, 185, 230, 300],
   },
   experimental: {
+    agentUpgrade: false, // Writes to AGENTS.md too.
     // Server Actions receive image uploads (already downscaled client-side).
     serverActions: { bodySizeLimit: '4mb' },
   },

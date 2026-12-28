@@ -80,7 +80,7 @@ export function DiscussionThread({
     if (result.ok) setRevealedPosts(result.data.posts);
   }
 
-  if (!entered) {
+  if (!entered && !hasSeenFilm) {
     return (
       <div className="rounded-lg border border-dashed border-amber/40 bg-amber/[0.06] px-5 py-8 text-center">
         <p className="text-xs font-semibold uppercase tracking-wide text-amber">

@@ -31,3 +31,7 @@ coverage/
 
 # Local agent checkouts (each retains its own Git history)
 .claude/worktrees/
+
+# browser tests
+test-results/
+playwright-report/
