@@ -2073,9 +2073,11 @@ export async function updateScreening(
 ): Promise<Screening> {
   const screening = await getScreeningById(screeningId);
   await requireClubPermission(screening.clubId, userId, 'edit_movie_night');
+  const moved = patch.scheduledAt && patch.scheduledAt.getTime() !== screening.scheduledAt.getTime();
   const [updated] = await db
     .update(screenings)
-    .set(patch)
+    // A new time deserves its own reminder.
+    .set(moved ? { ...patch, reminderSentAt: null } : patch)
     .where(eq(screenings.id, screeningId))
     .returning();
   return updated;
@@ -4053,6 +4055,12 @@ export async function openDueWeeklyRounds(now = new Date()): Promise<WeeklyOpenR
         .set({ weeklyPickLastOpenedAt: now })
         .where(eq(clubs.id, club.id));
 
+      await notifyClub(club.id, {
+        type: 'club_nominations_opened',
+        url: clubHref(club),
+        body: `${club.name} is choosing the next movie. Pick yours, then the wheel decides.`,
+        dedupeKey: `round_open:${round.id}`,
+      });
       await queueClubEmail(
         club.id,
         'submissions_open',
@@ -4138,13 +4146,19 @@ export async function dispatchScreeningReminders(
         timeStyle: 'short',
       }).format(row.screening.scheduledAt);
 
+      const notComing = await tx
+        .select({ userId: attendances.userId })
+        .from(attendances)
+        .where(and(eq(attendances.screeningId, row.screening.id), eq(attendances.rsvp, 'cant')));
+
       await notifyClub(
         club.id,
         {
           type: 'club_screening_reminder',
+          except: notComing.map((member) => member.userId),
           url: `/club/${club.slug}/screening/${row.screening.id}`,
-          body: `${row.movie.title} is coming up`,
-          dedupeKey: `screening-reminder:${row.screening.id}`,
+          body: `${row.movie.title} with ${club.name}, ${formatClubDateTime(row.screening.scheduledAt)}`,
+          dedupeKey: `screening-reminder:${row.screening.id}:${row.screening.scheduledAt.getTime()}`,
         },
         tx,
       );
@@ -4162,7 +4176,7 @@ export async function dispatchScreeningReminders(
           recipientName: member.displayName,
         }),
         {
-          dedupePrefix: `screening-reminder:${row.screening.id}`,
+          dedupePrefix: `screening-reminder:${row.screening.id}:${row.screening.scheduledAt.getTime()}`,
           preference: 'movieNightReminders',
         },
         tx,

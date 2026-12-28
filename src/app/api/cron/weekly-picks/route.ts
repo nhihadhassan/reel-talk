@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
 
-import { env } from '@/env';
 import { pruneExpiredSessions } from '@/server/auth/session';
+import { refuseCron } from '@/server/cron';
 import { flushEmailQueue } from '@/server/email/queue';
 import { CATALOGUE_LIMITS, pruneCatalogue } from '@/server/movies/cleanup';
 import { FILM_REFRESH, refreshOldFilms } from '@/server/movies/refresh';
 import { pruneRateLimits } from '@/server/rate-limit';
 import { dispatchScreeningReminders, openDueWeeklyRounds } from '@/server/services/clubs';
+import { dispatchDeadlineReminders } from '@/server/services/deadline-reminders';
+import { flushPushQueue, pruneDevices } from '@/server/services/push';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,23 +31,17 @@ const REFRESH_ENDS_MS = 50_000;
  * more.
  */
 export async function GET(request: Request) {
-  const secret = env.cronSecret;
-  if (secret) {
-    const header = request.headers.get('authorization');
-    if (header !== `Bearer ${secret}`) {
-      return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-    }
-  } else if (env.isProduction) {
-    // Refuse to run unauthenticated in production rather than exposing a job.
-    return NextResponse.json({ error: 'CRON_SECRET is not configured' }, { status: 503 });
-  }
+  const refused = refuseCron(request);
+  if (refused) return refused;
 
   const started = Date.now();
   try {
     const opened = await openDueWeeklyRounds();
     const reminders = await dispatchScreeningReminders();
+    const deadlines = await dispatchDeadlineReminders();
+    const push = await flushPushQueue();
     const mail = await flushEmailQueue(60);
-    await Promise.all([pruneExpiredSessions(), pruneRateLimits()]);
+    await Promise.all([pruneExpiredSessions(), pruneRateLimits(), pruneDevices()]);
     const budgetMs = Math.min(
       CATALOGUE_LIMITS.budgetMs,
       CLEANUP_ENDS_MS - (Date.now() - started),
@@ -66,6 +62,8 @@ export async function GET(request: Request) {
       openedRounds: opened.length,
       clubs: opened.map((o) => o.clubName),
       reminders,
+      deadlines,
+      push,
       email: mail,
       housekeeping: true,
       catalogue,

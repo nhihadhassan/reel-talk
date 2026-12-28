@@ -2,13 +2,13 @@ import 'server-only';
 
 import { createHash, randomBytes } from 'node:crypto';
 
-import { eq, lt } from 'drizzle-orm';
+import { eq, inArray, lt } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 import { cache } from 'react';
 
 import { checkClerkSession, endClerkSession, isClerkSignIn } from '@/server/auth/clerk';
-import { db } from '@/server/db';
-import { sessions, users, type User } from '@/server/db/schema';
+import { db, type DbOrTx } from '@/server/db';
+import { pushSubscriptions, sessions, users, type User } from '@/server/db/schema';
 import { syncEmail } from '@/server/services/clerk-accounts';
 
 export const SESSION_COOKIE = 'nitrate_session';
@@ -62,8 +62,22 @@ export async function destroyCurrentSession(): Promise<void> {
   store.delete(SESSION_COOKIE);
 }
 
-export async function destroyAllSessions(userId: string): Promise<void> {
-  await db.delete(sessions).where(eq(sessions.userId, userId));
+/** Ends every sign-in, and reminders on every device with it. */
+export async function destroyAllSessions(userId: string, tx: DbOrTx = db): Promise<void> {
+  await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
+  await tx.delete(sessions).where(eq(sessions.userId, userId));
+}
+
+/** The sign-in behind this request, so a device can be tied to it. */
+export async function getCurrentSessionId(): Promise<string | null> {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  const [row] = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(eq(sessions.tokenHash, hashToken(token)))
+    .limit(1);
+  return row?.id ?? null;
 }
 
 /**
@@ -88,7 +102,7 @@ export const getCurrentUser = cache(async (): Promise<User | null> => {
   if (!row) return null;
 
   if (row.session.expiresAt.getTime() < Date.now()) {
-    await db.delete(sessions).where(eq(sessions.id, row.session.id));
+    await pruneExpiredSessions();
     return null;
   }
   if (row.user.deletedAt) return null;
@@ -144,7 +158,17 @@ export async function requireAdmin(): Promise<User> {
   return user;
 }
 
-/** Housekeeping run by the daily Movie Club cron. */
+/**
+ * Housekeeping run by the daily Movie Club cron. Nobody chose to sign out here,
+ * so their devices keep getting reminders.
+ */
 export async function pruneExpiredSessions(): Promise<void> {
-  await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
+  const expired = lt(sessions.expiresAt, new Date());
+  await db.transaction(async (tx) => {
+    await tx
+      .update(pushSubscriptions)
+      .set({ sessionId: null })
+      .where(inArray(pushSubscriptions.sessionId, tx.select({ id: sessions.id }).from(sessions).where(expired)));
+    await tx.delete(sessions).where(expired);
+  });
 }

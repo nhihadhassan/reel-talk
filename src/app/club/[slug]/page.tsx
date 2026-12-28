@@ -10,6 +10,7 @@ import { ClubCurrentHero } from '@/components/club/club-current-hero';
 import { ClubPulseWatcher } from '@/components/club/club-pulse';
 import { ClubShortlist } from '@/components/club/club-shortlist';
 import { NominatePanel } from '@/components/club/nominate-panel';
+import { ReminderPrompt } from '@/components/club/reminder-prompt';
 import { RoundControls } from '@/components/club/round-controls';
 import { ScheduleMovieNightSheet } from '@/components/club/schedule-movie-night-sheet';
 import { ScreeningPoll } from '@/components/club/screening-poll';
@@ -25,6 +26,7 @@ import { nextSelectionAt, nextSelectionCopy, roundMovieLabel, roundSelectionLabe
 import { cn, formatClubDateTime, relativeTime } from '@/lib/utils';
 import { getCurrentUser } from '@/server/auth/session';
 import { getWatchlistPreview } from '@/server/services/profile';
+import { pushPublicKey } from '@/server/services/push';
 import {
   canViewClub,
   getActiveRound,
@@ -555,6 +557,8 @@ export default async function ClubDashboard({
               goingCount={going.length}
             />
           ) : null}
+
+          {user && isMember ? <ReminderPrompt userId={user.id} publicKey={pushPublicKey()} /> : null}
 
           {fitsTheme.length ? (
             <section>

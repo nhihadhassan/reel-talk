@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { env } from '@/env';
 import type { TieBreak, VoteMethod } from '@/lib/ballot';
+import { formatClubDateTime } from '@/lib/utils';
 import { track } from '@/server/analytics';
 import { requireUser } from '@/server/auth/session';
 import { actionGuard, ValidationError, type ActionResult } from '@/server/errors';
@@ -808,7 +809,7 @@ export async function confirmScreeningPollOptionAction(input: {
       actorId: user.id,
       type: 'club_screening_scheduled',
       url: `/club/${club.slug}/screening/${screening.id}`,
-      body: `${club.name} is watching ${movie.title}`,
+      body: `${club.name} is watching ${movie.title}, ${formatClubDateTime(screening.scheduledAt)}`,
       dedupeKey: `screening:${screening.id}`,
     });
     revalidatePath(`/club/${parsed.clubSlug}`);
@@ -853,7 +854,7 @@ export async function scheduleScreeningAction(
       actorId: user.id,
       type: 'club_screening_scheduled',
       url: `/club/${club.slug}/screening/${screening.id}`,
-      body: `${club.name} is watching ${movie.title}`,
+      body: `${club.name} is watching ${movie.title}, ${formatClubDateTime(screening.scheduledAt)}`,
       dedupeKey: `screening:${screening.id}`,
     });
 
@@ -879,13 +880,24 @@ export async function updateScreeningAction(input: {
     if (scheduledAt && Number.isNaN(scheduledAt.getTime())) {
       throw new ValidationError('That date could not be read.');
     }
-    await updateScreening(input.screeningId, user.id, {
+    const before = await getScreeningById(input.screeningId);
+    const updated = await updateScreening(input.screeningId, user.id, {
       scheduledAt,
       location: input.location,
       watchLink: input.watchLink,
       inviteLink: input.inviteLink,
       notes: input.notes,
     });
+    if (updated.status === 'scheduled' && updated.scheduledAt.getTime() !== before.scheduledAt.getTime()) {
+      const [club, movie] = await Promise.all([getClubById(updated.clubId), getMovieById(updated.movieId)]);
+      await notifyClub(club.id, {
+        actorId: user.id,
+        type: 'club_screening_scheduled',
+        url: `/club/${club.slug}/screening/${updated.id}`,
+        body: `${movie.title} with ${club.name} moved to ${formatClubDateTime(updated.scheduledAt)}`,
+        dedupeKey: `screening_moved:${updated.id}:${updated.scheduledAt.getTime()}`,
+      });
+    }
     // The club home shows the booked night too, so it has to move with it.
     revalidatePath(`/club/${input.clubSlug}`);
     revalidatePath(`/club/${input.clubSlug}/screening/${input.screeningId}`);
@@ -901,6 +913,15 @@ export async function cancelScreeningAction(
   return actionGuard(async () => {
     const user = await requireUser();
     await cancelScreening(screeningId, user.id);
+    const screening = await getScreeningById(screeningId);
+    const [club, movie] = await Promise.all([getClubById(screening.clubId), getMovieById(screening.movieId)]);
+    await notifyClub(club.id, {
+      actorId: user.id,
+      type: 'club_screening_scheduled',
+      url: `/club/${club.slug}`,
+      body: `${movie.title} with ${club.name} on ${formatClubDateTime(screening.scheduledAt)} was cancelled`,
+      dedupeKey: `screening_cancelled:${screening.id}`,
+    });
     revalidatePath(`/club/${clubSlug}`);
     revalidatePath(`/club/${clubSlug}/calendar`);
     return null;

@@ -105,18 +105,21 @@ export async function updatePrivacyAction(
   });
 }
 
-const emailPreferencesSchema = z.object({
+const notificationPreferencesSchema = z.object({
+  pushMovieNights: z.boolean(),
+  pushPicksAndVoting: z.boolean(),
+  pushWinnerSelected: z.boolean(),
   emailMovieNightReminders: z.boolean(),
   emailPicksAndVoting: z.boolean(),
   emailWinnerSelected: z.boolean(),
 });
 
-export async function updateEmailPreferencesAction(
-  input: z.infer<typeof emailPreferencesSchema>,
+export async function updateNotificationPreferencesAction(
+  input: z.infer<typeof notificationPreferencesSchema>,
 ): Promise<ActionResult<null>> {
   return actionGuard(async () => {
     const user = await requireUser();
-    const parsed = emailPreferencesSchema.parse(input);
+    const parsed = notificationPreferencesSchema.parse(input);
     await db.update(users).set({ ...parsed, updatedAt: new Date() }).where(eq(users.id, user.id));
     revalidatePath('/settings/notifications');
     return null;

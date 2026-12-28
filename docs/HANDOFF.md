@@ -105,6 +105,7 @@ The ordered migration journal currently includes:
 | `0018_email_confirmation` | When a member confirmed their email. Apply before deploying the code that reads it |
 | `0019_clerk_accounts` | Which Clerk account a member uses |
 | `0020_veto_and_ranked_voting` | Ranked ballots and vetoes. Apply before deploying the code that uses it |
+| `0021_phone_reminders` | Devices, phone preferences and the push queue. Apply before deploying the code that uses it |
 
 Use the repository's canonical names and `drizzle/meta/_journal.json`. Older
 local files named `0015_club_wheel_overrides` and
@@ -154,7 +155,13 @@ tokens may lack project-setting permissions.
 `vercel.json` schedules `/api/cron/weekly-picks` at **17:00 UTC daily**. It opens
 due rounds by the club's local weekday, dispatches screening reminders, flushes
 queued email and prunes expired sessions/rate limits. The stored weekly hour
-is reserved; it does not create an hourly scheduler.
+is reserved; it does not create an hourly scheduler. `/api/cron/reminders` runs at
+**22:00 UTC daily** and repeats only the reminders, for whatever was planned since.
+
+Phone reminders use standard web push. `notify` queues a row, and it is sent after
+the response, or by the next scheduled run. The signing key is derived from
+`SESSION_SECRET`: changing that secret also makes each device register again the
+next time its owner opens the site.
 
 `/api/cron/network-eligibility` exists but has no schedule in `vercel.json`.
 Network auto-unlock requires daily evidence over seven eligible days. Wire a
