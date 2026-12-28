@@ -1,5 +1,6 @@
 import { notFound, redirect } from 'next/navigation';
 
+import { ClubStreamingProvider } from '@/components/club/club-streaming';
 import { PickScreen } from '@/components/club/mobile/pick-screen';
 import { Container, EmptyState } from '@/components/ui/primitives';
 import { roundSelectionLabel } from '@/lib/club-cadence';
@@ -16,6 +17,7 @@ import {
   getRoundParticipants,
 } from '@/server/services/clubs';
 import { getWatchlistPreview } from '@/server/services/profile';
+import { getClubStreaming } from '@/server/services/streaming';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,11 +57,18 @@ export default async function ClubPickPage({ params }: { params: Promise<{ slug:
       getRoundNominations(round.id, user.id),
       getRoundParticipants(round.id),
       getClubMembers(club.id),
-      getClubQueue(club.id, 9),
-      getWatchlistPreview(user.id, 9),
+      getClubQueue(club.id, 24),
+      getWatchlistPreview(user.id, 24),
       getClubIntelligence(club.id),
       getClubPermissions(club.id, user.id),
     ]);
+
+  const suggestions = (intelligence?.shortlist ?? []).slice(0, 9).map((item) => item.movie);
+  const streaming = await getClubStreaming(club.id, [
+    ...queue.map((item) => item.movie),
+    ...watchlist,
+    ...suggestions,
+  ]);
 
   const participating = new Set(
     participants.filter((participant) => participant.participating).map((participant) => participant.userId),
@@ -73,51 +82,53 @@ export default async function ClubPickPage({ params }: { params: Promise<{ slug:
 
   return (
     <Container size="narrow" className="py-4">
-      <PickScreen
-        clubId={club.id}
-        clubSlug={club.slug}
-        roundId={round.id}
-        limit={round.nominationLimitPerMember}
-        viewerId={user.id}
-        canSubmitForOthers={permissions.has('submit_picks_for_others')}
-        selectionLabel={roundSelectionLabel(club.selectionCadence, round.roundStartAt)}
-        dueLabel={dueLabel(closesAt, picksClosed)}
-        pickingOpen={!picksClosed && !expired}
-        members={members
-          .filter((member) => participating.has(member.id))
-          .map((member) => ({
-            id: member.id,
-            username: member.username,
-            displayName: member.displayName,
-            avatarAssetId: member.avatarAssetId,
-            pickCount: pickCounts[member.id] ?? 0,
+      <ClubStreamingProvider streaming={streaming} viewerShares={user.streamingServices.length > 0}>
+        <PickScreen
+          clubId={club.id}
+          clubSlug={club.slug}
+          roundId={round.id}
+          limit={round.nominationLimitPerMember}
+          viewerId={user.id}
+          canSubmitForOthers={permissions.has('submit_picks_for_others')}
+          selectionLabel={roundSelectionLabel(club.selectionCadence, round.roundStartAt)}
+          dueLabel={dueLabel(closesAt, picksClosed)}
+          pickingOpen={!picksClosed && !expired}
+          members={members
+            .filter((member) => participating.has(member.id))
+            .map((member) => ({
+              id: member.id,
+              username: member.username,
+              displayName: member.displayName,
+              avatarAssetId: member.avatarAssetId,
+              pickCount: pickCounts[member.id] ?? 0,
+            }))}
+          myPicks={mine.map((nomination) => ({
+            id: nomination.id,
+            slug: nomination.movie.slug,
+            title: nomination.movie.title,
+            year: nomination.movie.year,
+            posterPath: nomination.movie.posterPath,
           }))}
-        myPicks={mine.map((nomination) => ({
-          id: nomination.id,
-          slug: nomination.movie.slug,
-          title: nomination.movie.title,
-          year: nomination.movie.year,
-          posterPath: nomination.movie.posterPath,
-        }))}
-        ideas={queue.map((item) => ({
-          movieId: item.movie.id,
-          title: item.movie.title,
-          year: item.movie.year,
-          posterPath: item.movie.posterPath,
-        }))}
-        watchlist={watchlist.map((movie) => ({
-          movieId: movie.id,
-          title: movie.title,
-          year: movie.year,
-          posterPath: movie.posterPath,
-        }))}
-        suggestions={(intelligence?.shortlist ?? []).slice(0, 9).map((item) => ({
-          movieId: item.movie.id,
-          title: item.movie.title,
-          year: item.movie.year,
-          posterPath: item.movie.posterPath,
-        }))}
-      />
+          ideas={queue.map((item) => ({
+            movieId: item.movie.id,
+            title: item.movie.title,
+            year: item.movie.year,
+            posterPath: item.movie.posterPath,
+          }))}
+          watchlist={watchlist.map((movie) => ({
+            movieId: movie.id,
+            title: movie.title,
+            year: movie.year,
+            posterPath: movie.posterPath,
+          }))}
+          suggestions={suggestions.map((movie) => ({
+            movieId: movie.id,
+            title: movie.title,
+            year: movie.year,
+            posterPath: movie.posterPath,
+          }))}
+        />
+      </ClubStreamingProvider>
     </Container>
   );
 }

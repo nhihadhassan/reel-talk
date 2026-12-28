@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
+import { CanStream, StreamingFilter, useStreamingFilter } from '@/components/club/club-streaming';
 import { Poster } from '@/components/film/poster';
 import { FilmPicker, type PickedFilm } from '@/components/log/film-picker';
 import { Button } from '@/components/ui/button';
@@ -301,6 +302,8 @@ function PickMovieSheet({
 }) {
   const router = useRouter();
   const toast = useToast();
+  const { filtering, passes } = useStreamingFilter();
+  const allItems = [...queue, ...watchlist, ...suggestions];
   const [film, setFilm] = useState<PickedFilm | null>(null);
   const [pitch, setPitch] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -374,15 +377,15 @@ function PickMovieSheet({
         </div>
       ) : (
         <div className="space-y-6">
-          {queue.length ? (
-            <QuickPickList title="Movie Ideas" items={queue} onPick={setFilm} />
+          {allItems.length ? <StreamingFilter movieIds={allItems.map((item) => item.movieId)} /> : null}
+          {filtering && !allItems.some((item) => passes(item.movieId)) ? (
+            <p className="rounded-lg border border-line p-4 text-sm text-muted">
+              None of these films match. Try another filter, or search for a film.
+            </p>
           ) : null}
-          {watchlist.length ? (
-            <QuickPickList title="From your watchlist" items={watchlist} onPick={setFilm} />
-          ) : null}
-          {suggestions.length ? (
-            <QuickPickList title="Good for this group" items={suggestions} onPick={setFilm} />
-          ) : null}
+          <QuickPickList title="Movie Ideas" items={queue} onPick={setFilm} />
+          <QuickPickList title="From your watchlist" items={watchlist} onPick={setFilm} />
+          <QuickPickList title="Good for this group" items={suggestions} onPick={setFilm} />
           <section>
             <p className="eyebrow mb-2">Search for any movie</p>
             <FilmPicker autoFocus onPick={setFilm} placeholder="Search for a movie…" />
@@ -402,11 +405,14 @@ function QuickPickList({
   items: { movieId: string; title: string; year: number | null; posterPath: string | null; reasons?: RecommendationReason[] }[];
   onPick: (film: PickedFilm) => void;
 }) {
+  const { passes } = useStreamingFilter();
+  const matching = items.filter((item) => passes(item.movieId));
+  if (!matching.length) return null;
   return (
     <section>
       <p className="eyebrow mb-2">{title}</p>
       <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-        {items.slice(0, 6).map((item) => (
+        {matching.slice(0, 6).map((item) => (
           <li key={item.movieId}>
             <button
               type="button"
@@ -416,6 +422,7 @@ function QuickPickList({
               <Poster film={{ slug: item.movieId, title: item.title, year: item.year, posterPath: item.posterPath }} size="sm" linked={false} />
               <span className="mt-1.5 block truncate text-xs font-medium group-hover:text-iris">{item.title}</span>
               <span className="block truncate text-xs text-dim">{item.year ?? ''}</span>
+              <CanStream movieId={item.movieId} className="block" />
               {item.reasons?.length ? <span className="mt-0.5 hidden truncate text-xs text-iris sm:block">{item.reasons.map(recommendationReasonLabel).join(' · ')}</span> : null}
             </button>
           </li>

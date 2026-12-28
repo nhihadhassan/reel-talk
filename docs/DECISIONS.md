@@ -168,6 +168,16 @@ stays visible and stable. Per TMDB's terms, the JustWatch attribution line and
 the outbound link (TMDB's own watch page — never a fabricated deep link) are
 non-negotiable wherever availability renders.
 
+**Clubs see streaming counts, never a member's services.** Members tick their
+services in Settings; `getClubStreaming` returns only how many of them can stream
+each film, each in their own country. Services are stored as the keys from
+`serviceKey`, not provider ids, because TMDB lists one service under several ids
+(plans with ads, Amazon and Apple channels). Renting and buying never count, and
+free services count for everyone except the two that need a library card. A film
+that has not been looked up is left out and counted on screen as unchecked. The
+filter hides films in the browser, over the short lists a screen already shows.
+With services chosen, Tonight's "Only what I can stream now" means those services.
+
 **Tonight has no percentage match scores, ever.** `getTonightRecommendations`
 reuses the same closed-union `RecommendationReason` vocabulary as every other
 discovery surface — "On your watchlist for 4 months", "2 friends loved this" —
@@ -454,7 +464,8 @@ of leaning on `VERCEL_PROJECT_PRODUCTION_URL`, which only exists inside Vercel.
 | 8 Sep 2026 | Movie night: RSVP retired once the night has passed, poster card on the club home, editable after booking, invite link (`0014`) and Google Calendar link |
 | 27 Dec 2026 | Next.js 15.5.31 → 16.5.3 — the React bundled with 15 sometimes redrew a page on load, and left the screen unchanged after a save and refresh |
 | 28 Dec 2026 | Ranked voting and one veto each, chosen per round; migration `0020` |
-| Pending | Reminders on phones; migration `0021` |
+| 28 Dec 2026 | Reminders on phones; migration `0021` |
+| Pending | Streaming services and the club filter; migration `0022` |
 
 ---
 

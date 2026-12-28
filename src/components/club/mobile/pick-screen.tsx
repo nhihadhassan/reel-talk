@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
+import { CanStream, StreamingFilter, useStreamingFilter } from '@/components/club/club-streaming';
 import { Poster } from '@/components/film/poster';
 import { FilmPicker, type PickedFilm } from '@/components/log/film-picker';
 import { Press } from '@/components/motion/primitives';
@@ -99,11 +100,16 @@ export function PickScreen({
   // allowance a member adds and removes picks instead.
   const replacingId = !proxyFor && limit === 1 && myPicks.length === 1 ? myPicks[0].id : null;
 
-  const shelves = [
+  const { filtering, passes } = useStreamingFilter();
+  const allShelves = [
     { title: 'Movie Ideas', items: ideas },
     { title: 'Your watchlist', items: watchlist },
     { title: 'For this group', items: suggestions },
-  ].filter((shelf) => shelf.items.length);
+  ];
+  const shelves = allShelves
+    .map((shelf) => ({ ...shelf, items: shelf.items.filter((item) => passes(item.movieId)) }))
+    .filter((shelf) => shelf.items.length);
+  const shelfMovieIds = allShelves.flatMap((shelf) => shelf.items.map((item) => item.movieId));
 
   function remove(nominationId: string) {
     startTransition(async () => {
@@ -323,6 +329,13 @@ export function PickScreen({
                 <FilmPicker onPick={setFilm} placeholder="Search for a movie…" />
               </section>
 
+              {shelfMovieIds.length ? <StreamingFilter movieIds={shelfMovieIds} className="mt-7" /> : null}
+              {filtering && !shelves.length ? (
+                <p className="mt-5 rounded-lg border border-line p-4 text-sm text-muted">
+                  None of these films match. Try another filter, or search for a film.
+                </p>
+              ) : null}
+
               {shelves.map((shelf) => (
                 <section key={shelf.title} className="mt-7">
                   <p className="eyebrow mb-2.5">{shelf.title}</p>
@@ -348,6 +361,7 @@ export function PickScreen({
                               />
                             </span>
                             <span className="mt-1.5 block truncate text-xs">{item.title}</span>
+                            <CanStream movieId={item.movieId} className="mt-0.5 block" />
                           </button>
                         </Press>
                       </li>

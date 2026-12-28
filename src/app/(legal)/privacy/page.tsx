@@ -33,6 +33,11 @@ export default function PrivacyPage() {
           tell whether the product works. We do not track time spent or build advertising profiles.
         </li>
         <li>
+          <strong className="text-text">Streaming services</strong> — if you add them, the services
+          you have and your country. Your clubs see how many members can stream a film, not your
+          list. In a very small club, someone could work out whether you can stream it.
+        </li>
+        <li>
           <strong className="text-text">Session data</strong> — a hashed session token and the
           browser user-agent, so you can stay signed in and revoke sessions.
         </li>

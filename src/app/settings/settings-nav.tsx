@@ -10,6 +10,7 @@ const LINKS = [
   { href: '/settings/favorites', label: 'Favourite films' },
   { href: '/settings/privacy', label: 'Privacy' },
   { href: '/settings/notifications', label: 'Reminders' },
+  { href: '/settings/streaming', label: 'Streaming' },
   { href: '/settings/sharing', label: 'Sharing' },
   { href: '/settings/discovery', label: 'Discovery' },
   { href: '/import', label: 'Import' },

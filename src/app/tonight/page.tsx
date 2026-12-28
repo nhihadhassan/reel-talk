@@ -58,6 +58,7 @@ export default async function TonightPage({
       maxRuntimeMinutes: timeOption.minutes,
       genreId,
       onlyAvailable,
+      services: user.streamingServices,
       offset,
       sessionDate,
     }),
@@ -174,6 +175,14 @@ export default async function TonightPage({
             Only what I can stream now
           </Link>
         </nav>
+        {user.streamingServices.length ? null : (
+          <p className="text-xs text-dim">
+            <Link href="/settings/streaming" className="underline underline-offset-2 hover:text-text">
+              Choose your streaming services
+            </Link>{' '}
+            to see only what you can watch on them.
+          </p>
+        )}
       </div>
 
       {suggestions.items.length ? (

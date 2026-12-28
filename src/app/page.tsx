@@ -50,7 +50,7 @@ export default async function HomePage({
     getClubSummaries(user.id),
     getWatchlistPreview(user.id, 6),
     getDiaryAnniversaries(user.id),
-    getTonightRecommendations(user.id, region),
+    getTonightRecommendations(user.id, region, { services: user.streamingServices }),
     getPersonalStats(user.id, { kind: 'month', year, month }),
   ]);
   const attention = clubs.flatMap((summary) => summary.attention ? [summary.attention] : []);

@@ -88,6 +88,7 @@ export async function deleteAccount(userId: string): Promise<void> {
         role: 'member',
         timezone: 'UTC',
         watchRegion: null,
+        streamingServices: [],
         tasteHighlights: [],
         followerCount: 0,
         followingCount: 0,

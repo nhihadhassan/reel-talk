@@ -409,6 +409,18 @@ export class TmdbProvider implements MovieProvider {
     );
     return (raw?.results ?? []).map((r) => ({ code: r.iso_3166_1, name: r.english_name }));
   }
+
+  async watchServices(region: string): Promise<WatchOption[]> {
+    const code = region.toUpperCase();
+    const raw = await this.request<{
+      results?: (TmdbWatchOption & { display_priorities?: Record<string, number> })[];
+    }>('/watch/providers/movie', { watch_region: code }, 60 * 60 * 24 * 7);
+    return (raw?.results ?? []).map((option) => ({
+      ...toWatchOption(option),
+      // The plain priority is worldwide; this one is what is popular here.
+      displayPriority: option.display_priorities?.[code] ?? option.display_priority ?? 999,
+    }));
+  }
 }
 
 export function createTmdbProvider(): TmdbProvider | null {

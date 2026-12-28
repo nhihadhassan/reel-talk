@@ -32,7 +32,7 @@ export const EXPORT_BATCH_SIZE = 250;
 type ExportProfile = {
   id: string; email: string; username: string; displayName: string; bio: string | null;
   location: string | null; websiteUrl: string | null; pronouns: string | null;
-  timezone: string; watchRegion: string | null; createdAt: Date;
+  timezone: string; watchRegion: string | null; streamingServices: string[]; createdAt: Date;
 };
 
 type Page<T> = (cursor: string | null) => Promise<T[]>;
@@ -71,7 +71,7 @@ async function profileFor(userId: string): Promise<ExportProfile> {
   const [profile] = await db.select({
     id: users.id, email: users.email, username: users.username, displayName: users.displayName,
     bio: users.bio, location: users.location, websiteUrl: users.websiteUrl, pronouns: users.pronouns,
-    timezone: users.timezone, watchRegion: users.watchRegion, createdAt: users.createdAt,
+    timezone: users.timezone, watchRegion: users.watchRegion, streamingServices: users.streamingServices, createdAt: users.createdAt,
   }).from(users).where(and(eq(users.id, userId), isNull(users.deletedAt))).limit(1);
   if (!profile) throw new NotFoundError('Account not found.');
   return profile;

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 
+import { CanStream, StreamingCredit } from '@/components/club/club-streaming';
 import { Poster } from '@/components/film/poster';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
@@ -64,6 +65,7 @@ export function ClubShortlist({
               <p className="mt-0.5 truncate text-xs leading-relaxed text-muted">
                 {item.reasons.map(shortlistReasonLabel).join(' · ')}
               </p>
+              <CanStream movieId={item.movie.id} className="mt-0.5 block" />
               {item.ownedFormats?.length ? (
                 <p className="mt-0.5 text-xs font-medium text-iris">Owned · {item.ownedFormats.join(', ')}</p>
               ) : null}
@@ -91,6 +93,7 @@ export function ClubShortlist({
           </li>
         ))}
       </ul>
+      <StreamingCredit className="mt-2.5" />
     </section>
   );
 }

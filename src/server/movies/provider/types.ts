@@ -113,6 +113,8 @@ export interface MovieProvider {
   /** Null when the film has no listed availability in that region, or the region is unrecognised. */
   watchProviders(providerId: string, region: string): Promise<WatchAvailability | null>;
   watchRegions(): Promise<{ code: string; name: string }[]>;
+  /** Every service with films in a country. */
+  watchServices(region: string): Promise<WatchOption[]>;
 }
 
 export const emptyPage = <T>(): ProviderPage<T> => ({
