@@ -14,6 +14,7 @@ import type {
   ProviderPage,
   ProviderPerson,
   WatchAvailability,
+  WatchOption,
 } from './types';
 
 const PAGE_SIZE = 20;
@@ -267,6 +268,10 @@ export class OfflineProvider implements MovieProvider {
   }
 
   async watchRegions(): Promise<{ code: string; name: string }[]> {
+    return [];
+  }
+
+  async watchServices(): Promise<WatchOption[]> {
     return [];
   }
 }

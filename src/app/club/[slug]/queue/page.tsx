@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 
+import { ClubStreamingProvider } from '@/components/club/club-streaming';
 import { QueueManager } from '@/components/club/queue-manager';
 import { EmptyState } from '@/components/ui/primitives';
 import { recommendationReasonLabel } from '@/lib/recommendations';
@@ -13,6 +14,7 @@ import {
   getMembership,
   getRoundNominations,
 } from '@/server/services/clubs';
+import { getClubStreaming } from '@/server/services/streaming';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,60 +65,69 @@ export default async function ClubQueuePage({ params }: { params: Promise<{ slug
   const popularNow = unique(editorial.trending, 12);
   const topRated = unique(editorial.canon, 12);
 
+  const streaming = await getClubStreaming(club.id, [
+    ...queue.map((item) => item.movie),
+    ...forYourClub,
+    ...popularNow.slice(0, 8),
+    ...topRated.slice(0, 8),
+  ]);
+
   return (
-    <QueueManager
-      clubId={club.id}
-      clubSlug={club.slug}
-      viewerId={user!.id}
-      isAdmin={membership.role !== 'member'}
-      memberCount={club.memberCount}
-      activeRound={round && roundPicks ? {
-        id: round.id,
-        mode: round.mode,
-        limit: round.nominationLimitPerMember,
-        myPicks: roundPicks.nominations
-          .filter((pick) => pick.nominatedBy.id === user!.id)
-          .map((pick) => ({ id: pick.id, movieId: pick.movie.id })),
-      } : null}
-      discoverySections={[
-        {
-          id: 'for-your-club',
-          title: 'For your club',
-          subtitle: 'Picked for your shared taste',
-          items: forYourClub.map((movie) => {
-            const suggestion = intelligence.shortlist.find((item) => item.movie.id === movie.id)!;
-            return { movie, reason: suggestion.reasons.map(recommendationReasonLabel).join(' · ') };
-          }),
-        },
-        {
-          id: 'popular-now',
-          title: 'Popular now',
-          subtitle: 'Trending with moviegoers this week',
-          items: popularNow.map((movie) => ({ movie, reason: 'Trending this week' })),
-        },
-        {
-          id: 'top-rated',
-          title: 'Top rated',
-          subtitle: 'All-time favourites with substantial audience ratings',
-          items: topRated.map((movie) => ({ movie, reason: 'Highly rated by moviegoers' })),
-        },
-      ]}
-      items={queue.map((item) => ({
-        id: item.id,
-        note: item.note,
-        addedBy: item.addedBy,
-        onWatchlistCount: item.onWatchlistCount,
-        watchedByCount: item.watchedByCount,
-        alreadyScreened: item.alreadyScreened,
-        movie: {
-          id: item.movie.id,
-          slug: item.movie.slug,
-          title: item.movie.title,
-          year: item.movie.year,
-          posterPath: item.movie.posterPath,
-          runtime: item.movie.runtime,
-        },
-      }))}
-    />
+    <ClubStreamingProvider streaming={streaming} viewerShares={user!.streamingServices.length > 0}>
+      <QueueManager
+        clubId={club.id}
+        clubSlug={club.slug}
+        viewerId={user!.id}
+        isAdmin={membership.role !== 'member'}
+        memberCount={club.memberCount}
+        activeRound={round && roundPicks ? {
+          id: round.id,
+          mode: round.mode,
+          limit: round.nominationLimitPerMember,
+          myPicks: roundPicks.nominations
+            .filter((pick) => pick.nominatedBy.id === user!.id)
+            .map((pick) => ({ id: pick.id, movieId: pick.movie.id })),
+        } : null}
+        discoverySections={[
+          {
+            id: 'for-your-club',
+            title: 'For your club',
+            subtitle: 'Picked for your shared taste',
+            items: forYourClub.map((movie) => {
+              const suggestion = intelligence.shortlist.find((item) => item.movie.id === movie.id)!;
+              return { movie, reason: suggestion.reasons.map(recommendationReasonLabel).join(' · ') };
+            }),
+          },
+          {
+            id: 'popular-now',
+            title: 'Popular now',
+            subtitle: 'Trending with moviegoers this week',
+            items: popularNow.map((movie) => ({ movie, reason: 'Trending this week' })),
+          },
+          {
+            id: 'top-rated',
+            title: 'Top rated',
+            subtitle: 'All-time favourites with substantial audience ratings',
+            items: topRated.map((movie) => ({ movie, reason: 'Highly rated by moviegoers' })),
+          },
+        ]}
+        items={queue.map((item) => ({
+          id: item.id,
+          note: item.note,
+          addedBy: item.addedBy,
+          onWatchlistCount: item.onWatchlistCount,
+          watchedByCount: item.watchedByCount,
+          alreadyScreened: item.alreadyScreened,
+          movie: {
+            id: item.movie.id,
+            slug: item.movie.slug,
+            title: item.movie.title,
+            year: item.movie.year,
+            posterPath: item.movie.posterPath,
+            runtime: item.movie.runtime,
+          },
+        }))}
+      />
+    </ClubStreamingProvider>
   );
 }

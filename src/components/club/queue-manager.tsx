@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
+import { CanStream, StreamingFilter, useStreamingFilter } from '@/components/club/club-streaming';
 import { Poster } from '@/components/film/poster';
 import { FilmPicker, type PickedFilm } from '@/components/log/film-picker';
 import { Button } from '@/components/ui/button';
@@ -73,7 +74,7 @@ export function QueueManager({
   memberCount,
   items,
   activeRound,
-  discoverySections,
+  discoverySections: allSections,
 }: {
   clubId: string;
   clubSlug: string;
@@ -126,7 +127,19 @@ export function QueueManager({
     });
   }
 
-  const sorted = [...items].sort((a, b) => {
+  const { filtering, passes } = useStreamingFilter();
+  // Only the films on screen are looked up, so the rest cannot be filtered.
+  const shownSections = allSections.map((section) => ({ ...section, items: section.items.slice(0, 8) }));
+  const discoverySections = shownSections.map((section) => ({
+    ...section,
+    items: section.items.filter(({ movie }) => passes(movie.id)),
+  }));
+  const movieIds = [
+    ...items.map((item) => item.movie.id),
+    ...shownSections.flatMap((section) => section.items.map(({ movie }) => movie.id)),
+  ];
+
+  const sorted = items.filter((item) => passes(item.movie.id)).sort((a, b) => {
     if (sort === 'wanted') return b.onWatchlistCount - a.onWatchlistCount;
     if (sort === 'unseen') return a.watchedByCount - b.watchedByCount;
     if (sort === 'runtime') return (a.movie.runtime ?? 9999) - (b.movie.runtime ?? 9999);
@@ -161,6 +174,8 @@ export function QueueManager({
         </div>
       </div>
 
+      <StreamingFilter movieIds={movieIds} className="mb-6" />
+
       <nav aria-label="Movie idea sections" className="mobile-tabs -mx-4 mb-7 flex gap-2 overflow-x-auto px-4 pb-1 text-xs sm:mx-0 sm:px-0">
         {discoverySections.filter((section) => section.items.length).map((section, index) => (
           <a key={section.id} href={`#${section.id}`} className={cn('flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-4', index === 0 ? 'border-ember/70 bg-ember/10 text-ember' : 'border-line text-muted hover:text-text')}>
@@ -190,7 +205,7 @@ export function QueueManager({
           <div>
             <h2 className="font-display text-2xl sm:text-3xl">Saved by your club</h2>
             <p className="mt-0.5 text-sm text-muted">
-              {pluralize(items.length, 'movie')} · sorted by {SORTS.find((item) => item.key === sort)?.label.toLowerCase()}
+              {pluralize(sorted.length, 'movie')} · sorted by {SORTS.find((item) => item.key === sort)?.label.toLowerCase()}
             </p>
           </div>
         </div>
@@ -279,6 +294,7 @@ export function QueueManager({
                       Club watched this
                     </span>
                   ) : null}
+                  <CanStream movieId={item.movie.id} />
                 </div>
                 {activeRound && !activeRound.myPicks.some((pick) => pick.movieId === item.movie.id) ? (
                   <Button
@@ -299,6 +315,10 @@ export function QueueManager({
             </li>
           ))}
         </ul>
+      ) : filtering && items.length ? (
+        <p className="rounded-lg border border-line p-4 text-sm text-muted">
+          None of your saved films match this filter.
+        </p>
       ) : (
         <EmptyState
           title="No movie ideas yet"
@@ -343,7 +363,7 @@ function DiscoveryRail({
         <p className="mt-0.5 text-sm text-muted">{section.subtitle}</p>
       </div>
       <ul className="scroll-rail -mx-4 px-4 pr-10 sm:mx-0 sm:px-0">
-        {section.items.slice(0, 8).map(({ movie, reason }) => {
+        {section.items.map(({ movie, reason }) => {
           const saved = savedMovieIds.has(movie.id);
           const artwork = posterUrl(movie.posterPath, 'md');
           return (
@@ -367,6 +387,7 @@ function DiscoveryRail({
                   <p className="mt-0.5 text-xs text-white/65">
                     {[movie.year, movie.runtime ? formatRuntime(movie.runtime) : null].filter(Boolean).join(' · ')}
                   </p>
+                  <CanStream movieId={movie.id} className="mt-0.5 block" />
                   {reason ? <p className="mt-2 line-clamp-2 text-xs leading-tight text-iris">{reason}</p> : null}
                 </div>
               </article>

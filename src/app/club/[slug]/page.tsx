@@ -7,6 +7,7 @@ import { ClubShelves, NextMovieNightCard } from '@/components/club/mobile/club-h
 import { MovieNightCard } from '@/components/club/mobile/movie-night-card';
 import { RateNightCard } from '@/components/club/mobile/rate-night-card';
 import { ClubCurrentHero } from '@/components/club/club-current-hero';
+import { ClubStreamingProvider } from '@/components/club/club-streaming';
 import { ClubPulseWatcher } from '@/components/club/club-pulse';
 import { ClubShortlist } from '@/components/club/club-shortlist';
 import { NominatePanel } from '@/components/club/nominate-panel';
@@ -27,6 +28,7 @@ import { cn, formatClubDateTime, relativeTime } from '@/lib/utils';
 import { getCurrentUser } from '@/server/auth/session';
 import { getWatchlistPreview } from '@/server/services/profile';
 import { pushPublicKey } from '@/server/services/push';
+import { getClubStreaming } from '@/server/services/streaming';
 import {
   canViewClub,
   getActiveRound,
@@ -76,12 +78,12 @@ export default async function ClubDashboard({
     getActiveRound(club.id),
     getUpcomingScreening(club.id),
     getClubMembers(club.id),
-    isMember ? getClubQueue(club.id, 8) : Promise.resolve([]),
+    isMember ? getClubQueue(club.id, 24) : Promise.resolve([]),
     getClubStats(club.id, user?.id ?? null),
     getRecentlyCompleted(club.id, 3, user?.id ?? null),
     isMember ? getClubIntelligence(club.id) : Promise.resolve(null),
     isMember ? getClubActivity(club.id, 8, user?.id ?? null) : Promise.resolve([]),
-    isMember && user ? getWatchlistPreview(user.id, 12) : Promise.resolve([]),
+    isMember && user ? getWatchlistPreview(user.id, 24) : Promise.resolve([]),
     getLatestRoundStart(club.id),
   ]);
 
@@ -258,8 +260,18 @@ export default async function ClubDashboard({
           }))
       : [];
 
+  // Only what this screen can show: the ballot, or the films to pick from.
+  const picking = round?.status === 'nominations_open';
+  const streaming = isMember
+    ? await getClubStreaming(club.id, [
+        ...(round?.mode === 'vote' && !picking ? (nominations?.nominations ?? []).map((n) => n.movie) : []),
+        ...(intelligence?.shortlist ?? []).map((item) => item.movie),
+        ...(picking ? [...queue.map((item) => item.movie), ...watchlist] : []),
+      ])
+    : { members: 0, sharing: 0, films: {} };
+
   return (
-    <>
+    <ClubStreamingProvider streaming={streaming} viewerShares={Boolean(user?.streamingServices.length)}>
       {isMember ? <ClubPulseWatcher clubId={club.id} /> : null}
 
       <div className="gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -479,6 +491,7 @@ export default async function ClubDashboard({
                     pitch: n.pitch,
                     nominatedBy: n.nominatedBy,
                     movie: {
+                      id: n.movie.id,
                       slug: n.movie.slug,
                       title: n.movie.title,
                       year: n.movie.year,
@@ -577,7 +590,7 @@ export default async function ClubDashboard({
           {isMember ? (
             <ClubShelves
               clubSlug={club.slug}
-              ideas={queue.map((item) => item.movie)}
+              ideas={queue.slice(0, 8).map((item) => item.movie)}
               pastNights={completed.map(({ movie }) => movie)}
             />
           ) : null}
@@ -789,7 +802,7 @@ export default async function ClubDashboard({
         </section>
       </aside>
       </div>
-    </>
+    </ClubStreamingProvider>
   );
 }
 

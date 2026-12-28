@@ -229,6 +229,7 @@ contrast in both themes.
 
 - Multi-option availability polls, member responses and confirmation into a night
 - Private watchlist notes and region-aware provider availability
+- Your own streaming services, and a club filter for films someone or everyone can stream
 - Reminder preferences, reminders on phones, and two reminder runs a day
 - Install metadata, production service worker and an offline fallback page;
   this is not a complete offline data-editing system

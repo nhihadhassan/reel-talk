@@ -223,6 +223,8 @@ export const users = nitrate.table(
     timezone: text('timezone').notNull().default('UTC'),
     /** ISO-3166-1 alpha-2. Null until resolved once (self-chosen or inferred) — see src/server/services/region.ts. */
     watchRegion: text('watch_region'),
+    /** Keys from `serviceKey`. Empty until the member says what they have. Clubs only ever see counts. */
+    streamingServices: text('streaming_services').array().notNull().default(sql`ARRAY[]::text[]`),
 
     profileVisibility: visibility('profile_visibility').notNull().default('public'),
     defaultEntryVisibility: visibility('default_entry_visibility').notNull().default('public'),

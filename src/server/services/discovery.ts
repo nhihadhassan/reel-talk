@@ -35,6 +35,7 @@ import {
 import { NotFoundError, PermissionError, ValidationError } from '@/server/errors';
 import { ensureMoviesFromSummaries, toFilmRef } from '@/server/movies/catalog';
 import { primaryProvider, withProvider } from '@/server/movies/provider';
+import { canStream } from '@/lib/streaming';
 import { getAvailabilityForMovies } from '@/server/movies/watch-providers';
 import { assertCanInteractWith } from '@/server/privacy';
 
@@ -327,6 +328,8 @@ export type TonightConstraints = {
   genreId?: string | null;
   /** Only films confirmed streamable or free right now, in the given region. */
   onlyAvailable?: boolean;
+  /** What the viewer has. Empty means they have not said, so any service counts. */
+  services?: string[];
   /** Item offset into one stable, ranked pool. */
   offset?: number;
   /** Local calendar date used to keep a decision session stable through refreshes. */
@@ -360,7 +363,7 @@ export async function getTonightRecommendations(
   region: string,
   constraints: TonightConstraints = {},
 ): Promise<TonightRecommendationResult> {
-  const { scope = 'watchlist', maxRuntimeMinutes, genreId, onlyAvailable, offset = 0, sessionDate } = constraints;
+  const { scope = 'watchlist', maxRuntimeMinutes, genreId, onlyAvailable, services = [], offset = 0, sessionDate } = constraints;
 
   const [watchlistRows, clubRows, watchedIds, suppressed] = await Promise.all([
     db
@@ -442,6 +445,7 @@ export async function getTonightRecommendations(
   ]);
   const hasAtHome = (movieId: string) => {
     const item = availability.get(movieId);
+    if (services.length) return canStream(item ?? null, services);
     return Boolean(item && (item.stream.length || item.free.length));
   };
 

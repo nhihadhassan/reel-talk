@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
+import { CanStream, StreamingCredit } from '@/components/club/club-streaming';
 import { Poster } from '@/components/film/poster';
 import { CheckIcon } from '@/components/ui/icons';
 import { useToast } from '@/components/ui/toast';
@@ -19,6 +20,7 @@ type Nominee = {
   pitch: string | null;
   nominatedBy: { id: string; username: string; displayName: string; avatarAssetId: string | null };
   movie: {
+    id: string;
     slug: string;
     title: string;
     year: number | null;
@@ -175,6 +177,7 @@ export function VotingPanel({
                         {nominee.movie.year}
                         {nominee.movie.runtime ? ` · ${formatRuntime(nominee.movie.runtime)}` : ''}
                       </p>
+                      <CanStream movieId={nominee.movie.id} className="mt-0.5 block" />
                     </div>
                     {nominee.vetoed ? (
                       <span className="shrink-0 rounded-xs border border-line-strong px-2 py-0.5 text-xs font-medium text-muted">
@@ -240,6 +243,7 @@ export function VotingPanel({
           );
         })}
       </ul>
+      <StreamingCredit className="mt-3" />
       {open ? (
         <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-10 mt-5 flex justify-center md:bottom-3">
           <button

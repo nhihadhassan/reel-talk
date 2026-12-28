@@ -38,6 +38,7 @@ export type NitrateExportV1 = {
     pronouns: string | null;
     timezone: string;
     watchRegion: string | null;
+    streamingServices: string[];
     createdAt: string;
   };
   sections: {

@@ -6,7 +6,7 @@ import { db } from '@/server/db';
 import { providerCache } from '@/server/db/schema';
 
 import { withProvider } from './provider';
-import type { WatchAvailability } from './provider/types';
+import type { WatchAvailability, WatchOption } from './provider/types';
 
 /**
  * Streaming availability, cache-first through the `provider_cache` table.
@@ -19,6 +19,7 @@ import type { WatchAvailability } from './provider/types';
  */
 const CACHE_TTL_MS = 1000 * 60 * 60 * 12;
 const REGIONS_TTL_MS = 1000 * 60 * 60 * 24 * 30;
+const SERVICES_TTL_MS = 1000 * 60 * 60 * 24 * 7;
 const REGIONS_KEY = 'tmdb:watch-regions';
 
 function availabilityKey(providerId: string, region: string): string {
@@ -116,13 +117,25 @@ export async function getAvailabilityForMovies(
     const batch = toFetch.slice(i, i + concurrency);
     await Promise.all(
       batch.map(async (movie) => {
-        const { data } = await getWatchAvailability(movie.providerId, region, { save: true });
-        result.set(movie.id, data);
+        const { data, degraded } = await getWatchAvailability(movie.providerId, region, { save: true });
+        // An outage is not an answer.
+        if (!degraded) result.set(movie.id, data);
       }),
     );
   }
 
   return result;
+}
+
+/** The services members can choose from in one country. */
+export async function getWatchServices(region: string): Promise<WatchOption[]> {
+  const key = `tmdb:watch-services:${region.toUpperCase()}`;
+  const cached = await readCache<WatchOption[]>(key);
+  if (cached !== undefined) return cached;
+
+  const { data, degraded } = await withProvider((p) => p.watchServices(region));
+  if (!degraded && data.length) await writeCache(key, data, SERVICES_TTL_MS);
+  return data;
 }
 
 /** Region picker list, cached for a month — this barely ever changes. */
