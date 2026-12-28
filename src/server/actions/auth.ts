@@ -7,10 +7,10 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { after } from 'next/server';
 import { z } from 'zod';
-import { safeUsername } from '@/lib/community-safety';
 
-import { fieldErrors, passwordSchema } from '@/server/actions/account-input';
+import { displayNameSchema, fieldErrors, passwordSchema, usernameSchema } from '@/server/actions/account-input';
 import { track } from '@/server/analytics';
+import { endAllClerkSessions, isClerkSignIn } from '@/server/auth/clerk';
 import { fakeVerify, hashPassword, hasOldPasswordFormat, verifyPassword } from '@/server/auth/password';
 import { createResetToken, resetTokenUserId, verifyResetToken } from '@/server/auth/reset-token';
 import {
@@ -30,58 +30,22 @@ import { visitorKey } from '@/server/request-ip';
 import { deleteAccount } from '@/server/services/account-deletion';
 import { claimSignUpPlace, getSignUpState } from '@/server/sign-ups';
 
-const RESERVED_USERNAMES = new Set([
-  'admin',
-  'about',
-  'api',
-  'clubs',
-  'club',
-  'explore',
-  'film',
-  'films',
-  'help',
-  'home',
-  'list',
-  'lists',
-  'login',
-  'logout',
-  'me',
-  'media',
-  'nitrate',
-  'notifications',
-  'person',
-  'privacy',
-  'review',
-  'search',
-  'settings',
-  'signup',
-  'support',
-  'terms',
-  'guidelines',
-  'watchlist',
-  'onboarding',
-  'moderation',
-  'staff',
-]);
-
-const usernameSchema = z
-  .string()
-  .trim()
-  .min(3, 'At least 3 characters.')
-  .max(20, 'At most 20 characters.')
-  .regex(/^[a-zA-Z0-9_]+$/, 'Letters, numbers and underscores only.')
-  .refine((value) => !RESERVED_USERNAMES.has(value.toLowerCase()) && safeUsername(value), 'That username is reserved.');
-
 const signupSchema = z.object({
   email: z.string().trim().email('Enter a valid email address.').max(254),
   username: usernameSchema,
-  displayName: z.string().trim().min(1, 'Tell us what to call you.').max(50),
+  displayName: displayNameSchema,
   password: passwordSchema,
   inviteCode: z.string().trim().optional(),
 });
 
+/** With Clerk on, a session made here would not count, so say so instead. */
+function assertPasswordSignIn(): void {
+  if (isClerkSignIn()) throw new ConflictError('Reload the page to use the new sign-in.');
+}
+
 export async function signupAction(input: unknown): Promise<ActionResult<{ next: string }>> {
   return actionGuard(async () => {
+    assertPasswordSignIn();
     const parsed = signupSchema.safeParse(input);
     if (!parsed.success) {
       throw new ValidationError('Please fix the highlighted fields.', fieldErrors(parsed.error));
@@ -135,6 +99,7 @@ const loginSchema = z.object({
 
 export async function loginAction(input: unknown): Promise<ActionResult<{ next: string }>> {
   return actionGuard(async () => {
+    assertPasswordSignIn();
     const parsed = loginSchema.safeParse(input);
     if (!parsed.success) {
       throw new ValidationError('Please fix the highlighted fields.', fieldErrors(parsed.error));
@@ -279,6 +244,8 @@ export async function resetPasswordAction(input: unknown): Promise<ActionResult<
     if (!changed) throw expired();
     await clearRateLimit('login_account', user.id);
 
+    // Opening the link confirmed the address, which is what lets Clerk's sign-in find the account.
+    if (isClerkSignIn()) return { next: '/login' };
     await createSession(user.id, requestHeaders.get('user-agent'));
     return { next: user.onboardingCompletedAt ? '/' : '/onboarding' };
   });
@@ -293,6 +260,7 @@ export async function signOutEverywhereAction(): Promise<ActionResult<null>> {
   return actionGuard(async () => {
     const user = await requireUser();
     await destroyAllSessions(user.id);
+    if (user.clerkUserId) await endAllClerkSessions(user.clerkUserId);
     return null;
   });
 }
@@ -304,6 +272,7 @@ const deleteAccountSchema = z.object({
 
 export async function deleteAccountAction(input: unknown): Promise<ActionResult<null>> {
   return actionGuard(async () => {
+    assertPasswordSignIn();
     const user = await requireUser();
     const parsed = deleteAccountSchema.safeParse(input);
     if (!parsed.success) {

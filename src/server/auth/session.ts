@@ -6,25 +6,36 @@ import { eq, lt } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 import { cache } from 'react';
 
+import { checkClerkSession, endClerkSession, isClerkSignIn } from '@/server/auth/clerk';
 import { db } from '@/server/db';
 import { sessions, users, type User } from '@/server/db/schema';
+import { syncEmail } from '@/server/services/clerk-accounts';
 
 export const SESSION_COOKIE = 'nitrate_session';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
+const CLERK_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // never longer than Clerk's own
+const CLERK_CHECK_MS = 1000 * 60 * 60; // ask Clerk once an hour whether it still stands
 const RENEW_AFTER_MS = 1000 * 60 * 60 * 24; // refresh sliding expiry once a day
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-export async function createSession(userId: string, userAgent?: string | null): Promise<string> {
+export async function createSession(
+  userId: string,
+  userAgent?: string | null,
+  clerk?: { sessionId: string; expiresAt: Date },
+): Promise<string> {
   const token = randomBytes(32).toString('base64url');
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  const expiresAt = clerk
+    ? new Date(Math.min(clerk.expiresAt.getTime(), Date.now() + CLERK_SESSION_TTL_MS))
+    : new Date(Date.now() + SESSION_TTL_MS);
   await db.insert(sessions).values({
     userId,
     tokenHash: hashToken(token),
     expiresAt,
     userAgent: userAgent?.slice(0, 300) ?? null,
+    clerkSessionId: clerk?.sessionId ?? null,
   });
 
   const store = await cookies();
@@ -42,7 +53,11 @@ export async function destroyCurrentSession(): Promise<void> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   if (token) {
-    await db.delete(sessions).where(eq(sessions.tokenHash, hashToken(token)));
+    const [ended] = await db
+      .delete(sessions)
+      .where(eq(sessions.tokenHash, hashToken(token)))
+      .returning({ clerkSessionId: sessions.clerkSessionId });
+    if (ended?.clerkSessionId) await endClerkSession(ended.clerkSessionId);
   }
   store.delete(SESSION_COOKIE);
 }
@@ -78,6 +93,11 @@ export const getCurrentUser = cache(async (): Promise<User | null> => {
   }
   if (row.user.deletedAt) return null;
 
+  if (row.session.clerkSessionId) return clerkSessionUser(row.session, row.user);
+  // Everyone signs in once more after the switch. The row stays, so switching
+  // back within its 30 days restores the old sign-in.
+  if (isClerkSignIn()) return null;
+
   // Sliding expiry, written at most once a day per session.
   if (Date.now() - row.session.lastSeenAt.getTime() > RENEW_AFTER_MS) {
     await db
@@ -88,6 +108,19 @@ export const getCurrentUser = cache(async (): Promise<User | null> => {
 
   return row.user;
 });
+
+/** Sign-outs and address changes made at Clerk reach Reel Talk within the hour. */
+async function clerkSessionUser(session: typeof sessions.$inferSelect, user: User): Promise<User | null> {
+  if (!isClerkSignIn() || Date.now() - session.lastSeenAt.getTime() < CLERK_CHECK_MS) return user;
+  const check = await checkClerkSession(session.clerkSessionId!);
+  if (check.state === 'ended') {
+    await db.delete(sessions).where(eq(sessions.id, session.id));
+    return null;
+  }
+  if (check.state === 'unknown') return user;
+  await db.update(sessions).set({ lastSeenAt: new Date() }).where(eq(sessions.id, session.id));
+  return syncEmail(user, check.email);
+}
 
 export async function requireUser(): Promise<User> {
   const user = await getCurrentUser();

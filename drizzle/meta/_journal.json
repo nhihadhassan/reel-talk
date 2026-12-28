@@ -134,6 +134,13 @@
       "when": 1798416000000,
       "tag": "0018_email_confirmation",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798502400000,
+      "tag": "0019_clerk_accounts",
+      "breakpoints": true
     }
   ]
 }

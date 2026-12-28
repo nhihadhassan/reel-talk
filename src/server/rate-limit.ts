@@ -14,6 +14,7 @@ type Bucket = { limit: number; windowSeconds: number };
  */
 export const LIMITS = {
   signup: { limit: 5, windowSeconds: 60 * 60 },
+  clerk_sign_in: { limit: 30, windowSeconds: 15 * 60 },
   login: { limit: 10, windowSeconds: 15 * 60 },
   // Twice the per-address limit, so one address cannot lock a member out alone.
   login_account: { limit: 20, windowSeconds: 15 * 60 },

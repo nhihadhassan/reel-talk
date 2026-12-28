@@ -2,7 +2,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
+import { ClerkGate } from '@/components/auth/clerk-gate';
 import { SignupForm } from '@/components/auth/signup-form';
+import { env } from '@/env';
 import { loginHref } from '@/lib/links';
 import { getCurrentUser } from '@/server/auth/session';
 import { getSignUpState } from '@/server/sign-ups';
@@ -43,7 +45,9 @@ export default async function SignupPage({
       </p>
 
       <div className="mt-7">
-        {signUps.open ? (
+        {signUps.open && env.clerk ? (
+          <ClerkGate mode="sign-up" publishableKey={env.clerk.publishableKey} inviteCode={invite} next={next} />
+        ) : signUps.open ? (
           <SignupForm inviteCode={invite} next={next} />
         ) : (
           <p role="status" className="rounded-lg border border-line bg-surface px-4 py-5 text-center text-sm leading-relaxed text-muted">

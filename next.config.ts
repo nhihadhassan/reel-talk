@@ -1,6 +1,9 @@
 import type { NextConfig } from 'next';
 
+import { clerkHost, clerkPublicKey } from './src/lib/clerk-host';
 import { contentSecurityPolicy } from './src/lib/content-security-policy';
+
+const clerkKey = clerkPublicKey(process.env);
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -40,7 +43,10 @@ const nextConfig: NextConfig = {
         headers: [
           {
             key: 'Content-Security-Policy',
-            value: contentSecurityPolicy(process.env.NODE_ENV === 'development'),
+            value: contentSecurityPolicy(
+              process.env.NODE_ENV === 'development',
+              clerkKey && clerkHost(clerkKey),
+            ),
           },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },

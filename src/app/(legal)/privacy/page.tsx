@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { env } from '@/env';
+
 export const metadata: Metadata = {
   title: 'Privacy policy',
   description: 'How Reel Talk collects, protects and shares account and film activity data.',
@@ -8,6 +10,7 @@ export const metadata: Metadata = {
 };
 
 export default function PrivacyPage() {
+  const clerk = env.clerk !== null;
   return (
     <>
       <h1 className="text-4xl">Privacy policy</h1>
@@ -18,6 +21,7 @@ export default function PrivacyPage() {
         <li>
           <strong className="text-text">Account details</strong> — your email address, username,
           display name and password (stored only as a scrypt hash, never in readable form).
+          {clerk ? ' Clerk, our sign-in service, holds your email, password and sign-in history.' : null}
         </li>
         <li>
           <strong className="text-text">What you create</strong> — diary entries, ratings, likes,
@@ -67,8 +71,11 @@ export default function PrivacyPage() {
       </p>
       <p>
         Vercel hosts Reel Talk, Supabase holds the database and Resend delivers any email Reel Talk
-        sends you. These companies may process information
-        outside Canada.
+        sends you.
+        {clerk
+          ? ' Clerk handles signing in: it gets your email address, password, internet address and device details, but nothing you log or write.'
+          : null}{' '}
+        These companies may process information outside Canada.
       </p>
 
       <h2>Deleting your account</h2>
@@ -76,7 +83,7 @@ export default function PrivacyPage() {
         You can delete your account from account settings. This straight away erases your profile,
         email, diary, ratings, reviews, lists, comments, club messages, pictures, follows and
         notifications, and ends every session. Clubs you own pass to another member, or close if
-        nobody is left.
+        nobody is left.{clerk ? ' Your sign-in account at Clerk is deleted too.' : null}
       </p>
       <p>
         Three things stay, without your name or email: your picks, votes, attendance and scores in

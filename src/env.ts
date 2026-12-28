@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { BRAND } from '@/lib/brand';
+import { clerkPublicKey } from '@/lib/clerk-host';
 
 /**
  * Environment access. Values are read lazily so that a production build never
@@ -48,6 +49,24 @@ export const env = {
   get signUpLimit() {
     const limit = Number(process.env.SIGNUP_LIMIT?.trim() || DEFAULT_SIGNUP_LIMIT);
     return Number.isInteger(limit) && limit >= 0 ? limit : DEFAULT_SIGNUP_LIMIT;
+  },
+  /**
+   * Clerk sign-in, or null while `CLERK_SIGN_IN` is not `true` or a key is
+   * missing. Then members sign in with their Reel Talk password as before.
+   */
+  get clerk(): { publishableKey: string; secretKey: string; origins: string[] } | null {
+    const publishableKey = clerkPublicKey(process.env);
+    if (!publishableKey) return null;
+    const preview = process.env.VERCEL_ENV === 'preview';
+    const hosts = preview ? [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL] : [];
+    return {
+      publishableKey,
+      secretKey: required('CLERK_SECRET_KEY').trim(),
+      origins: [
+        new URL(env.siteUrl).origin,
+        ...hosts.filter((host) => host !== undefined).map((host) => `https://${host}`),
+      ],
+    };
   },
   get cronSecret() {
     return process.env.CRON_SECRET?.trim() || null;

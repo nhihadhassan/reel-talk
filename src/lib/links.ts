@@ -74,6 +74,7 @@ export function loginHref(next?: string): string {
   return next ? `/login?next=${encodeURIComponent(next)}` : '/login';
 }
 
-export function signupHref(next?: string): string {
-  return next ? `/signup?next=${encodeURIComponent(next)}` : '/signup';
+export function signupHref(next?: string, invite?: string): string {
+  const query = new URLSearchParams({ ...(next && { next }), ...(invite && { invite }) }).toString();
+  return query ? `/signup?${query}` : '/signup';
 }
