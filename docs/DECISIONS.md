@@ -95,6 +95,19 @@ screening rating spreads are gated by server responses. This contract still
 has an aggregate exception in `getClubStats().averageRating`, tracked in
 [STATUS](STATUS.md); do not infer complete coverage from a hidden UI control.
 
+**Ranked votes are counted in points, not knock-out rounds.** In a club of five,
+most people put their own pick first, so an instant run-off starts level and is
+mostly decided by its tie rule. Points use everyone's second and third choices
+from the start. The rules live in `src/lib/ballot.ts`. Counting happens once,
+when voting closes; `nominations.vote_count` then holds votes, or points in a
+ranked round.
+
+**A veto is visible but anonymous.** It has to show at once, or people would vote
+for a movie that is already out. The server sends only that a movie is vetoed and
+whether the viewer did it. Votes for a vetoed movie are kept but not counted, so
+taking the veto back restores them. Both options are off unless an admin turns
+them on for a round.
+
 **The wheel is server-authoritative.** `crypto.randomInt` picks, and the winner
 plus a seed are committed in one transaction behind a `SELECT … FOR UPDATE` and a
 conditional update. A refresh, a double click, or two people spinning at once all
@@ -435,6 +448,7 @@ of leaning on `VERCEL_PROJECT_PRODUCTION_URL`, which only exists inside Vercel.
 | 8 Sep 2026 | Mobile-first Movie Club redesign; three production bugs fixed (monthly-club home crash, withdraw/re-pick, reveal lock-out); migration `0013` |
 | 8 Sep 2026 | Movie night: RSVP retired once the night has passed, poster card on the club home, editable after booking, invite link (`0014`) and Google Calendar link |
 | 27 Dec 2026 | Next.js 15.5.31 → 16.5.3 — the React bundled with 15 sometimes redrew a page on load, and left the screen unchanged after a save and refresh |
+| 28 Dec 2026 | Ranked voting and one veto each, chosen per round; migration `0020` |
 
 ---
 

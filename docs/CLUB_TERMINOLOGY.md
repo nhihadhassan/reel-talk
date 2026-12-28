@@ -10,6 +10,8 @@ Use these terms in member-facing screens, notifications and email. Database fiel
 | Your pick | The movie a member chose for this round | Your nomination, your submission |
 | Movies picked | The current set of choices | Nominations, submissions |
 | Vote | Choose between the current picks | Decide phase |
+| Rank them | Put the picks in order; higher places earn more points | Preferential ballot, Borda count |
+| Veto | Take one pick off the ballot, without a name | Block, strike |
 | Wheel | Randomly choose between the current picks | Selection mechanism |
 | Next movie | The chosen winner | Winner nomination |
 | Movie night | The scheduled group watch | Screening, unless administrative precision is required |

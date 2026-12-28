@@ -14,7 +14,7 @@ export default function PrivacyPage() {
   return (
     <>
       <h1 className="text-4xl">Privacy policy</h1>
-      <p className="text-sm text-dim">Last updated 27 December 2026.</p>
+      <p className="text-sm text-dim">Last updated 28 December 2026.</p>
 
       <h2>What we collect</h2>
       <ul>
@@ -86,7 +86,7 @@ export default function PrivacyPage() {
         nobody is left.{clerk ? ' Your sign-in account at Clerk is deleted too.' : null}
       </p>
       <p>
-        Three things stay, without your name or email: your picks, votes, attendance and scores in
+        Three things stay, without your name or email: your picks, votes, vetoes, attendance and scores in
         past club rounds, shown as &ldquo;Deleted account&rdquo;; reports, including a copy of
         anything that was reported; and our record of moderation decisions. A backup copy may
         hold older data until it is replaced.

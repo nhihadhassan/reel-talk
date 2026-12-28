@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { env } from '@/env';
+import type { TieBreak, VoteMethod } from '@/lib/ballot';
 import { track } from '@/server/analytics';
 import { requireUser } from '@/server/auth/session';
 import { actionGuard, ValidationError, type ActionResult } from '@/server/errors';
@@ -47,6 +48,7 @@ import {
   setRoundParticipation,
   setMemberRole,
   setRsvp,
+  setVeto,
   setWeeklyPick,
   setWheelWinnerManually,
   spinWheel,
@@ -292,6 +294,8 @@ const startRoundSchema = z.object({
   clubId: z.string().uuid(),
   title: z.string().trim().max(80).nullable(),
   mode: z.enum(['vote', 'wheel']).default('vote'),
+  voteMethod: z.enum(['single', 'ranked']).default('single'),
+  vetoesAllowed: z.boolean().default(false),
   nominationLimitPerMember: z.number().int().min(1).max(5),
   nominationsCloseAt: z.string().datetime().nullable(),
   votingCloseAt: z.string().datetime().nullable(),
@@ -299,7 +303,7 @@ const startRoundSchema = z.object({
 });
 
 export async function startRoundAction(
-  input: z.infer<typeof startRoundSchema>,
+  input: z.input<typeof startRoundSchema>,
 ): Promise<ActionResult<{ roundId: string }>> {
   return actionGuard(async () => {
     const user = await requireUser();
@@ -309,6 +313,8 @@ export async function startRoundAction(
       userId: user.id,
       title: parsed.title,
       mode: parsed.mode,
+      voteMethod: parsed.voteMethod,
+      vetoesAllowed: parsed.vetoesAllowed,
       nominationLimitPerMember: parsed.nominationLimitPerMember,
       nominationsCloseAt: parsed.nominationsCloseAt ? new Date(parsed.nominationsCloseAt) : null,
       votingCloseAt: parsed.votingCloseAt ? new Date(parsed.votingCloseAt) : null,
@@ -486,14 +492,42 @@ export async function extendPickDeadlineAction(input: {
 
 export async function castVoteAction(input: {
   roundId: string;
-  nominationId: string;
+  choices: string[];
   clubId: string;
 }): Promise<ActionResult<null>> {
   return actionGuard(async () => {
     const user = await requireUser();
-    await castVote(input.roundId, user.id, input.nominationId);
+    const choices = z.array(z.string().uuid()).max(200).parse(input.choices);
+    await castVote(input.roundId, user.id, choices);
     await track('vote_cast', user.id, { clubId: input.clubId, roundId: input.roundId });
     const club = await getClubById(input.clubId);
+    revalidatePath(`/club/${club.slug}`);
+    return null;
+  });
+}
+
+/** Vetoes one movie, or takes the viewer's veto back when `nominationId` is null. */
+export async function setVetoAction(input: {
+  roundId: string;
+  nominationId: string | null;
+  clubId: string;
+}): Promise<ActionResult<null>> {
+  return actionGuard(async () => {
+    const user = await requireUser();
+    const nominationId = z.string().uuid().nullable().parse(input.nominationId);
+    const { needNewVote } = await setVeto(input.roundId, user.id, nominationId);
+    const club = await getClubById(input.clubId);
+    // No actor: a veto stays anonymous.
+    for (const userId of needNewVote) {
+      await notify({
+        userId,
+        type: 'club_voting_opened',
+        url: `/club/${club.slug}`,
+        clubId: club.id,
+        body: `The movie you voted for in ${club.name} was vetoed. Vote again.`,
+        dedupeKey: `vote_again:${input.roundId}:${nominationId}:${userId}`,
+      });
+    }
     revalidatePath(`/club/${club.slug}`);
     return null;
   });
@@ -502,7 +536,7 @@ export async function castVoteAction(input: {
 export async function closeVotingAction(
   roundId: string,
   clubId: string,
-): Promise<ActionResult<{ movieTitle: string; movieSlug: string; voteCount: number; tied: boolean }>> {
+): Promise<ActionResult<{ movieTitle: string; movieSlug: string; voteCount: number; voteMethod: VoteMethod; tieBreak: TieBreak | null }>> {
   return actionGuard(async () => {
     const user = await requireUser();
     const result = await closeVoting(roundId, user.id);
@@ -526,7 +560,8 @@ export async function closeVotingAction(
       movieTitle: result.winner?.movie.title ?? '',
       movieSlug: result.winner?.movie.slug ?? '',
       voteCount: result.winner?.voteCount ?? 0,
-      tied: result.tied,
+      voteMethod: result.round.voteMethod,
+      tieBreak: result.tieBreak,
     };
   });
 }

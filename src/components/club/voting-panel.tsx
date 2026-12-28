@@ -7,13 +7,15 @@ import { Poster } from '@/components/film/poster';
 import { CheckIcon } from '@/components/ui/icons';
 import { useToast } from '@/components/ui/toast';
 import { Avatar } from '@/components/user/avatar';
+import { scoreLabel, type VoteMethod } from '@/lib/ballot';
 import { cn, formatRuntime, pluralize } from '@/lib/utils';
-import { castVoteAction } from '@/server/actions/clubs';
+import { castVoteAction, setVetoAction } from '@/server/actions/clubs';
 
 type Nominee = {
   id: string;
   voteCount: number;
-  votedByViewer: boolean;
+  vetoed: boolean;
+  vetoedByViewer: boolean;
   pitch: string | null;
   nominatedBy: { id: string; username: string; displayName: string; avatarAssetId: string | null };
   movie: {
@@ -29,13 +31,19 @@ type Nominee = {
  * Voting is blind: totals are not sent to the client at all while a round is
  * open, so there is nothing to inspect and nothing to anchor on. Members can
  * change their vote until the round closes.
+ *
+ * In a ranked round, tapping movies in order builds the ranking and tapping one
+ * again takes it out. A veto shows on everyone's ballot, without a name.
  */
 export function VotingPanel({
   clubId,
   roundId,
   status,
   totalsVisible,
+  voteMethod,
+  vetoesAllowed,
   viewerVoted,
+  viewerBallot,
   memberCount,
   winnerNominationId,
   nominations,
@@ -44,40 +52,60 @@ export function VotingPanel({
   roundId: string;
   status: string;
   totalsVisible: boolean;
+  voteMethod: VoteMethod;
+  vetoesAllowed: boolean;
   viewerVoted: boolean;
+  viewerBallot: string[];
   memberCount: number;
   winnerNominationId: string | null;
   nominations: Nominee[];
 }) {
   const router = useRouter();
   const toast = useToast();
-  const [selected, setSelected] = useState<string | null>(
-    nominations.find((n) => n.votedByViewer)?.id ?? null,
-  );
+  const [choices, setChoices] = useState(viewerBallot);
   const [pending, startTransition] = useTransition();
 
   const open = status === 'voting_open';
-  const totalVotes = nominations.reduce((sum, n) => sum + n.voteCount, 0);
+  const ranked = voteMethod === 'ranked';
+  const remaining = nominations.filter((n) => !n.vetoed);
+  // A veto can land while someone is choosing, so it is applied on every draw.
+  const ballot = choices.filter((id) => remaining.some((n) => n.id === id));
+  const viewerVeto = nominations.find((n) => n.vetoedByViewer) ?? null;
+  const canVeto = open && vetoesAllowed && !viewerVeto && remaining.length > 2;
+  const total = nominations.reduce((sum, n) => sum + n.voteCount, 0);
+
+  function choose(id: string) {
+    if (!ranked) return setChoices([id]);
+    setChoices(ballot.includes(id) ? ballot.filter((choice) => choice !== id) : [...ballot, id]);
+  }
 
   function vote() {
-    if (!open || !selected) return;
-    const previous = selected;
+    if (!open || !ballot.length) return;
     startTransition(async () => {
-      const result = await castVoteAction({ roundId, nominationId: selected, clubId });
-      if (!result.ok) {
-        setSelected(previous);
-        toast({ message: result.error, tone: 'error' });
-        return;
-      }
-      toast({ message: 'Vote counted', tone: 'success' });
+      const result = await castVoteAction({ roundId, choices: ballot, clubId });
+      toast(result.ok ? { message: 'Vote counted', tone: 'success' } : { message: result.error, tone: 'error' });
+      // Refresh after a refusal too: the ballot on screen was out of date.
       router.refresh();
     });
   }
 
+  function veto(nominationId: string | null) {
+    startTransition(async () => {
+      const result = await setVetoAction({ roundId, nominationId, clubId });
+      if (!result.ok) toast({ message: result.error, tone: 'error' });
+      else toast({ message: nominationId ? 'Vetoed. It is off the ballot.' : 'Veto taken back', tone: 'success' });
+      router.refresh();
+    });
+  }
+
+  const instructions = ranked
+    ? 'Tap the movies in order, favourite first. Rank as many as you like.'
+    : 'Choose one of the movies below.';
+
   return (
     <div>
       <div className="mb-4 rounded-lg border border-iris/40 bg-iris/[0.06] p-4 sm:p-5">
-        <p className="eyebrow text-iris">{viewerVoted ? 'Your vote' : 'Your turn'}</p>
+        <p className="eyebrow text-iris">{!open ? 'The result' : viewerVoted ? 'Your vote' : 'Your turn'}</p>
         <h3 className="mt-1 text-2xl">
           {open ? (viewerVoted ? 'Your vote is in' : 'Cast your vote') : 'Voting complete'}
         </h3>
@@ -85,33 +113,46 @@ export function VotingPanel({
           {open
             ? viewerVoted
               ? 'You can change it until voting closes.'
-              : `Choose one of the movies below. Totals stay hidden until voting ends, and ${pluralize(memberCount, 'member')} can vote.`
+              : `${instructions} Totals stay hidden until voting ends, and ${pluralize(memberCount, 'member')} can vote.`
             : totalsVisible
-              ? `${pluralize(totalVotes, 'vote')} cast.`
+              ? ranked
+                ? 'Counted in points: the higher a movie was ranked, the more it got.'
+                : `${pluralize(total, 'vote')} cast.`
               : 'Voting has closed.'}
         </p>
+        {open && vetoesAllowed ? (
+          <p className="mt-1.5 text-sm text-muted">
+            {viewerVeto
+              ? 'You have used your veto. You can take it back until voting closes.'
+              : canVeto
+                ? 'You also have one veto, which takes a movie off the ballot. Nobody sees whose it was.'
+                : 'No more vetoes: two movies have to stay on the ballot.'}
+          </p>
+        ) : null}
       </div>
 
       <ul className="grid gap-3 sm:grid-cols-2" aria-label="Ballot options">
         {nominations.map((nominee) => {
-          const isSelected = selected === nominee.id;
+          const place = ballot.indexOf(nominee.id);
+          const isSelected = place !== -1;
           const isWinner = winnerNominationId === nominee.id;
-          const share = totalsVisible && totalVotes > 0 ? (nominee.voteCount / totalVotes) * 100 : 0;
+          const share = totalsVisible && total > 0 ? (nominee.voteCount / total) * 100 : 0;
 
           return (
-            <li key={nominee.id}>
+            <li key={nominee.id} className="flex flex-col">
               <button
                 type="button"
                 aria-pressed={open ? isSelected : undefined}
-                disabled={!open || pending}
-                onClick={() => setSelected(nominee.id)}
+                disabled={!open || pending || nominee.vetoed}
+                onClick={() => choose(nominee.id)}
                 className={cn(
-                  'relative flex h-full w-full gap-4 overflow-hidden rounded-xl border p-3 text-left transition-[border-color,transform] active:scale-[0.99]',
+                  'relative flex w-full flex-1 gap-4 overflow-hidden rounded-xl border p-3 text-left transition-[border-color,transform] active:scale-[0.99]',
                   isWinner
                     ? 'border-iris/60 bg-iris/[0.08]'
                     : isSelected
                       ? 'border-iris/40'
                       : 'border-line',
+                  nominee.vetoed && 'opacity-55',
                 )}
               >
                 {totalsVisible ? (
@@ -135,13 +176,17 @@ export function VotingPanel({
                         {nominee.movie.runtime ? ` · ${formatRuntime(nominee.movie.runtime)}` : ''}
                       </p>
                     </div>
-                    {totalsVisible ? (
+                    {nominee.vetoed ? (
+                      <span className="shrink-0 rounded-xs border border-line-strong px-2 py-0.5 text-xs font-medium text-muted">
+                        Vetoed
+                      </span>
+                    ) : totalsVisible ? (
                       <span className="shrink-0 text-right">
                         <span className="block font-display text-xl leading-none tabular">
                           {nominee.voteCount}
                         </span>
                         <span className="text-xs text-dim">
-                          {nominee.voteCount === 1 ? 'vote' : 'votes'}
+                          {scoreLabel(voteMethod, nominee.voteCount).split(' ')[1]}
                         </span>
                       </span>
                     ) : null}
@@ -159,7 +204,15 @@ export function VotingPanel({
                       <span className="truncate">{nominee.nominatedBy.displayName}</span>
                     </span>
                     {open && isSelected ? (
-                      <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-iris"><CheckIcon className="h-3.5 w-3.5" />Selected</span>
+                      ranked ? (
+                        <span className="shrink-0 rounded-full bg-iris/15 px-2.5 py-1 text-xs font-semibold text-iris tabular">
+                          <span className="sr-only">Your number </span>
+                          <span aria-hidden>#</span>
+                          {place + 1}
+                        </span>
+                      ) : (
+                        <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-iris"><CheckIcon className="h-3.5 w-3.5" />Selected</span>
+                      )
                     ) : isWinner ? (
                       <span className="shrink-0 rounded-xs bg-iris/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-iris">
                         Winner
@@ -168,6 +221,21 @@ export function VotingPanel({
                   </div>
                 </div>
               </button>
+              {open && (nominee.vetoedByViewer || (canVeto && !nominee.vetoed)) ? (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => veto(nominee.vetoedByViewer ? null : nominee.id)}
+                  aria-label={
+                    nominee.vetoedByViewer
+                      ? `Take back your veto of ${nominee.movie.title}`
+                      : `Veto ${nominee.movie.title}`
+                  }
+                  className="min-h-11 self-end px-2 text-xs font-medium text-muted underline-offset-2 hover:text-text hover:underline disabled:opacity-50"
+                >
+                  {nominee.vetoedByViewer ? 'Take back veto' : 'Veto'}
+                </button>
+              ) : null}
             </li>
           );
         })}
@@ -176,11 +244,11 @@ export function VotingPanel({
         <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-10 mt-5 flex justify-center md:bottom-3">
           <button
             type="button"
-            disabled={!selected || pending}
+            disabled={!ballot.length || pending}
             onClick={vote}
             className="min-h-12 rounded-lg bg-ember px-6 text-sm font-medium text-inverse shadow-pop transition-[background-color,transform] hover:bg-ember-soft active:scale-[0.98] disabled:opacity-50"
           >
-            {pending ? 'Saving vote…' : viewerVoted ? 'Change vote' : 'Cast vote'}
+            {pending ? 'Saving…' : viewerVoted ? 'Change vote' : 'Cast vote'}
           </button>
         </div>
       ) : null}

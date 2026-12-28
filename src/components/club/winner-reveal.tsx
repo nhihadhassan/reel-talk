@@ -2,26 +2,33 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { Button } from '@/components/ui/button';
+import { scoreLabel, type TieBreak, type VoteMethod } from '@/lib/ballot';
 import { filmHref } from '@/lib/links';
-import { pluralize } from '@/lib/utils';
 
 /**
  * The payoff moment. Deliberately theatrical but short — a beat of anticipation,
  * then the title. Respects reduced-motion via the global animation override.
+ *
+ * Drawn on the body: the round controls that open it are hidden on phones as
+ * soon as a winner exists.
  */
 export function WinnerReveal({
   title,
   slug,
   votes,
-  tied,
+  voteMethod,
+  tieBreak,
   onClose,
 }: {
   title: string;
   slug: string;
+  /** Points, in a ranked round. */
   votes: number;
-  tied: boolean;
+  voteMethod: VoteMethod;
+  tieBreak: TieBreak | null;
   onClose: () => void;
 }) {
   const [revealed, setRevealed] = useState(false);
@@ -67,7 +74,7 @@ export function WinnerReveal({
     };
   }, [onClose]);
 
-  return (
+  return createPortal(
     <div
       ref={dialogRef}
       role="dialog"
@@ -84,8 +91,8 @@ export function WinnerReveal({
               {title}
             </p>
             <p className="animate-rise mt-4 text-sm text-muted">
-              {pluralize(votes, 'vote')}
-              {tied ? ' · tie broken by earliest pick' : ''}
+              {scoreLabel(voteMethod, votes)}
+              {tieBreak ? ` · tie broken by ${tieBreak === 'first_choices' ? 'most first choices' : 'earliest pick'}` : ''}
             </p>
             <div className="animate-rise mt-8 flex flex-wrap justify-center gap-2">
               <Button asChild variant="primary">
@@ -100,6 +107,7 @@ export function WinnerReveal({
           <p className="mt-6 font-display text-4xl text-dim">Counting…</p>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

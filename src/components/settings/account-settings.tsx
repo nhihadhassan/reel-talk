@@ -117,7 +117,7 @@ export function AccountSettings({
         <p className="mt-1.5 text-sm leading-relaxed text-muted">
           This erases your profile, diary, ratings, reviews, lists, comments, club messages and
           pictures, and signs you out everywhere. Clubs you own pass to another member. Past club
-          rounds keep your picks, votes, attendance and scores under &ldquo;Deleted account&rdquo;.
+          rounds keep your picks, votes, vetoes, attendance and scores under &ldquo;Deleted account&rdquo;.
           This cannot be undone.
         </p>
         <p className="mt-3 rounded-md bg-surface px-3 py-2 text-sm text-muted">

@@ -196,7 +196,7 @@ export function resolveClubState(input: ClubStageInput): ClubState {
     case 'voting_open':
       return {
         stage: 'decide',
-        headline: 'Voting is open. Pick the one you actually want.',
+        headline: 'Voting is open. Say what you actually want to watch.',
         youNeedTo: hasVoted ? null : 'Cast your vote',
         next: 'An admin closes voting to reveal the winner.',
       };
@@ -303,7 +303,7 @@ export function deriveClubDashboardView(input: {
     const selection = input.selectionMovieLabel ?? 'this selection’s movie';
     return { kind: 'reveal', eyebrow: 'The wheel has spoken', title: `Reveal ${selection.startsWith('This ') ? `this ${selection.slice(5)}` : selection}`, detail: 'Your reveal is ready when you are.', actionLabel: 'Reveal the movie' };
   }
-  if (input.roundStatus === 'voting_open') return { kind: 'vote', eyebrow: input.state.youNeedTo ? 'Your turn' : 'Voting now', title: 'Time to vote', detail: input.state.youNeedTo ? 'Choose the film you want to watch.' : 'Your vote is in.', actionLabel: input.state.youNeedTo ? 'Vote now' : null };
+  if (input.roundStatus === 'voting_open') return { kind: 'vote', eyebrow: input.state.youNeedTo ? 'Your turn' : 'Voting now', title: 'Time to vote', detail: input.state.youNeedTo ? 'Say what you want to watch.' : 'Your vote is in.', actionLabel: input.state.youNeedTo ? 'Vote now' : null };
   if (input.roundStatus === 'winner_selected') {
     const canEdit = input.canEditMovieNight ?? input.isAdmin;
     return {

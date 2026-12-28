@@ -5,6 +5,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { and, asc, count, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import { clubHref, screeningHref } from '@/lib/links';
+import { countBallots, survivingBallot, type TieBreak, type VoteMethod } from '@/lib/ballot';
 import { averageVisibleClubRating } from '@/lib/club-ratings';
 import {
   cadenceLine,
@@ -58,6 +59,7 @@ import {
   tags,
   userMovieState,
   users,
+  vetoes,
   votes,
   type Club,
   type ClubMember,
@@ -779,6 +781,8 @@ export async function startRound(input: {
   userId: string;
   title: string | null;
   mode?: 'vote' | 'wheel';
+  voteMethod?: VoteMethod;
+  vetoesAllowed?: boolean;
   nominationLimitPerMember: number;
   nominationsCloseAt: Date | null;
   votingCloseAt: Date | null;
@@ -825,6 +829,9 @@ export async function startRound(input: {
         themeCriteria: input.theme?.themeCriteria ?? null,
         status: 'nominations_open',
         mode: input.mode ?? 'vote',
+        // Neither setting means anything to the wheel.
+        voteMethod: input.mode === 'wheel' ? 'single' : (input.voteMethod ?? 'single'),
+        vetoesAllowed: input.mode === 'wheel' ? false : (input.vetoesAllowed ?? false),
         nominationLimitPerMember: input.nominationLimitPerMember,
         nominationsCloseAt: input.nominationsCloseAt,
         votingCloseAt: input.votingCloseAt,
@@ -1139,89 +1146,156 @@ export async function openVoting(roundId: string, userId: string): Promise<Selec
   });
 }
 
-export async function castVote(roundId: string, userId: string, nominationId: string): Promise<void> {
+/** What is on the ballot right now, and what members have done with it. */
+async function readBallots(roundId: string, tx: DbOrTx = db) {
+  const [pickRows, voteRows, vetoRows] = await Promise.all([
+    tx
+      .select({ id: nominations.id })
+      .from(nominations)
+      .where(and(eq(nominations.roundId, roundId), isNull(nominations.withdrawnAt)))
+      .orderBy(asc(nominations.createdAt), asc(nominations.id)),
+    tx.select().from(votes).where(eq(votes.roundId, roundId)),
+    tx
+      .select({ userId: vetoes.userId, nominationId: vetoes.nominationId })
+      .from(vetoes)
+      .where(eq(vetoes.roundId, roundId)),
+  ]);
+  return {
+    picks: pickRows.map((row) => row.id),
+    ballots: voteRows.map((row) => ({ userId: row.userId, choices: row.ranking ?? [row.nominationId] })),
+    vetoes: vetoRows,
+    vetoed: new Set(vetoRows.map((row) => row.nominationId)),
+  };
+}
+
+function assertVotingOpen(round: SelectionRound): void {
+  if (round.status !== 'voting_open') throw new ConflictError('Voting is not open for this round.');
+  if (round.votingCloseAt && round.votingCloseAt < new Date()) {
+    throw new ConflictError('Voting has closed for this round.');
+  }
+}
+
+/** `choices` is one movie, or in a ranked round as many as the member likes, favourite first. */
+export async function castVote(roundId: string, userId: string, choices: string[]): Promise<void> {
   await db.transaction(async (tx) => {
     const round = await lockRound(roundId, tx);
     await requireMembership(round.clubId, userId, 'member', tx);
-    if (round.status !== 'voting_open') throw new ConflictError('Voting is not open for this round.');
-    if (round.votingCloseAt && round.votingCloseAt < new Date()) {
-      throw new ConflictError('Voting has closed for this round.');
+    assertVotingOpen(round);
+
+    const [first] = choices;
+    if (!first) throw new ValidationError('Choose a movie first.');
+    const ranked = round.voteMethod === 'ranked';
+    if (!ranked && choices.length > 1) throw new ValidationError('Choose one movie.');
+    if (new Set(choices).size !== choices.length) throw new ValidationError('Rank each movie once.');
+
+    const { picks, vetoed } = await readBallots(roundId, tx);
+    if (!choices.every((id) => picks.includes(id))) {
+      throw new NotFoundError('That nomination is not part of this round.');
+    }
+    if (choices.some((id) => vetoed.has(id))) {
+      throw new ConflictError('A movie you chose was just vetoed. Check your vote and try again.');
     }
 
-    const [nomination] = await tx
-      .select()
-      .from(nominations)
-      .where(
-        and(
-          eq(nominations.id, nominationId),
-          eq(nominations.roundId, roundId),
-          isNull(nominations.withdrawnAt),
-        ),
-      )
-      .limit(1);
-    if (!nomination) throw new NotFoundError('That nomination is not part of this round.');
-
-    const [existing] = await tx
-      .select()
-      .from(votes)
-      .where(and(eq(votes.roundId, roundId), eq(votes.userId, userId)))
-      .limit(1);
-
-    if (existing) {
-      if (existing.nominationId === nominationId) return;
-      await tx
-        .update(nominations)
-        .set({ voteCount: sql`greatest(${nominations.voteCount} - 1, 0)` })
-        .where(eq(nominations.id, existing.nominationId));
-      await tx.update(votes).set({ nominationId }).where(eq(votes.id, existing.id));
-    } else {
-      await tx.insert(votes).values({ roundId, userId, nominationId });
-    }
-
+    const vote = { nominationId: first, ranking: ranked ? choices : null };
     await tx
-      .update(nominations)
-      .set({ voteCount: sql`${nominations.voteCount} + 1` })
-      .where(eq(nominations.id, nominationId));
+      .insert(votes)
+      .values({ roundId, userId, ...vote })
+      .onConflictDoUpdate({ target: [votes.roundId, votes.userId], set: vote });
+  });
+}
+
+/**
+ * Strikes one movie off the ballot, or takes the member's veto back when
+ * `nominationId` is null. Votes for a vetoed movie are kept but not counted,
+ * so taking the veto back restores them.
+ *
+ * Returns the members this left without a vote, so they can be asked again.
+ */
+export async function setVeto(
+  roundId: string,
+  userId: string,
+  nominationId: string | null,
+): Promise<{ needNewVote: string[] }> {
+  return db.transaction(async (tx) => {
+    const round = await lockRound(roundId, tx);
+    await requireMembership(round.clubId, userId, 'member', tx);
+    if (!round.vetoesAllowed) throw new ConflictError('This round does not use vetoes.');
+    assertVotingOpen(round);
+
+    const before = await readBallots(roundId, tx);
+    await tx.delete(vetoes).where(and(eq(vetoes.roundId, roundId), eq(vetoes.userId, userId)));
+    if (!nominationId) return { needNewVote: [] };
+
+    if (!before.picks.includes(nominationId)) {
+      throw new NotFoundError('That nomination is not part of this round.');
+    }
+    const others = new Set(before.vetoes.filter((veto) => veto.userId !== userId).map((veto) => veto.nominationId));
+    if (others.has(nominationId)) throw new ConflictError('That movie has already been vetoed.');
+    const after = new Set([...others, nominationId]);
+    if (before.picks.filter((id) => !after.has(id)).length < 2) {
+      throw new ConflictError('At least two movies have to stay on the ballot.');
+    }
+    await tx.insert(vetoes).values({ roundId, userId, nominationId });
+
+    return {
+      needNewVote: before.ballots
+        .filter(
+          (ballot) =>
+            ballot.userId !== userId &&
+            survivingBallot(ballot.choices, before.vetoed).length > 0 &&
+            survivingBallot(ballot.choices, after).length === 0,
+        )
+        .map((ballot) => ballot.userId),
+    };
   });
 }
 
 export type RoundResult = {
   round: SelectionRound;
   winner: { nominationId: string; movie: Movie; voteCount: number; nominatedBy: string } | null;
-  tied: boolean;
+  tieBreak: TieBreak | null;
 };
 
 /**
- * Closes voting and picks the winner. Ties break on earliest nomination by
- * default, which is deterministic and explainable — the alternative (random)
- * makes people feel cheated.
+ * Closes voting and picks the winner. The counting and its tie rules live in
+ * `src/lib/ballot.ts`; they are deterministic and explainable, because a random
+ * tie-break makes people feel cheated.
  */
 export async function closeVoting(roundId: string, userId: string): Promise<RoundResult> {
   return db.transaction(async (tx) => {
     const round = await lockRound(roundId, tx);
     await requireMembership(round.clubId, userId, 'admin', tx);
+    // A wheel round may legally reach this status too, but only by spinning.
+    if (round.status !== 'voting_open') throw new ConflictError('Voting is not open for this round.');
     assertTransition(round.status, 'winner_selected');
 
-    const ranked = await tx
-      .select({ nomination: nominations, movie: movies, by: users.displayName })
+    const { picks, ballots, vetoed } = await readBallots(roundId, tx);
+    const { standings, tieBreak } = countBallots({
+      method: round.voteMethod,
+      picks,
+      ballots: ballots.map((ballot) => ballot.choices),
+      vetoed,
+    });
+    const top = standings[0];
+    if (!top) throw new ValidationError('This round has no nominations to choose from.');
+
+    const scores = new Map(standings.map((standing) => [standing.id, standing.score]));
+    for (const id of picks) {
+      await tx.update(nominations).set({ voteCount: scores.get(id) ?? 0 }).where(eq(nominations.id, id));
+    }
+
+    const [chosen] = await tx
+      .select({ movie: movies, by: users.displayName })
       .from(nominations)
       .innerJoin(movies, eq(movies.id, nominations.movieId))
       .innerJoin(users, eq(users.id, nominations.nominatedByUserId))
-      .where(and(eq(nominations.roundId, roundId), isNull(nominations.withdrawnAt)))
-      .orderBy(desc(nominations.voteCount), asc(nominations.createdAt));
-
-    const top = ranked[0];
-    if (!top) throw new ValidationError('This round has no nominations to choose from.');
-
-    const tied = ranked.length > 1 && ranked[1].nomination.voteCount === top.nomination.voteCount;
+      .where(eq(nominations.id, top.id))
+      .limit(1);
+    if (!chosen) throw new NotFoundError('That nomination is not part of this round.');
 
     const [updated] = await tx
       .update(selectionRounds)
-      .set({
-        status: 'winner_selected',
-        winnerNominationId: top.nomination.id,
-        updatedAt: new Date(),
-      })
+      .set({ status: 'winner_selected', winnerNominationId: top.id, updatedAt: new Date() })
       .where(eq(selectionRounds.id, roundId))
       .returning();
 
@@ -1229,20 +1303,15 @@ export async function closeVoting(roundId: string, userId: string): Promise<Roun
       actorId: userId,
       type: 'club_movie_selected',
       clubId: round.clubId,
-      movieId: top.movie.id,
+      movieId: chosen.movie.id,
       visibility: 'private',
-      metadata: { roundId, voteCount: top.nomination.voteCount },
+      metadata: { roundId, voteCount: top.score },
     });
 
     return {
       round: updated,
-      winner: {
-        nominationId: top.nomination.id,
-        movie: top.movie,
-        voteCount: top.nomination.voteCount,
-        nominatedBy: top.by,
-      },
-      tied,
+      winner: { nominationId: top.id, movie: chosen.movie, voteCount: top.score, nominatedBy: chosen.by },
+      tieBreak,
     };
   });
 }
@@ -1307,7 +1376,7 @@ export async function spinWheel(roundId: string, userId: string): Promise<SpinRe
               nominatedBy: winner.by,
             }
           : null,
-        tied: false,
+        tieBreak: null,
         winnerIndex: Math.max(index, 0),
         seed: locked.spinSeed,
         alreadySpun: true,
@@ -1385,7 +1454,7 @@ export async function spinWheel(roundId: string, userId: string): Promise<SpinRe
         voteCount: 0,
         nominatedBy: chosen.by,
       },
-      tied: false,
+      tieBreak: null,
       winnerIndex,
       seed,
       alreadySpun: false,
@@ -1644,7 +1713,9 @@ export type NominationView = {
   pitch: string | null;
   voteCount: number;
   nominatedBy: { id: string; username: string; displayName: string; avatarAssetId: string | null };
-  votedByViewer: boolean;
+  /** Off the ballot. Whose veto it was is never sent. */
+  vetoed: boolean;
+  vetoedByViewer: boolean;
 };
 
 /**
@@ -1659,6 +1730,8 @@ export async function getRoundNominations(
   nominations: NominationView[];
   totalsVisible: boolean;
   viewerVoted: boolean;
+  /** The viewer's saved vote, favourite first, including movies vetoed since. */
+  viewerBallot: string[];
   nominationCount: number;
   memberPickCounts: Record<string, number>;
   contendersVisible: boolean;
@@ -1685,7 +1758,7 @@ export async function getRoundNominations(
     .innerJoin(movies, eq(movies.id, nominations.movieId))
     .innerJoin(users, eq(users.id, nominations.nominatedByUserId))
     .where(and(eq(nominations.roundId, roundId), isNull(nominations.withdrawnAt)))
-    .orderBy(totalsVisible ? desc(nominations.voteCount) : asc(nominations.createdAt));
+    .orderBy(...(totalsVisible ? [desc(nominations.voteCount)] : []), asc(nominations.createdAt));
 
   const activeMembers = await db
     .select({ userId: selectionRoundParticipants.userId })
@@ -1708,17 +1781,15 @@ export async function getRoundNominations(
         (round.mode === 'wheel' && round.status === 'nominations_open' && (allMembersPicked || Boolean(round.picksClosedAt)))),
   );
 
-  const viewerVote = viewerId && isActiveMember
-    ? await db
-        .select({ nominationId: votes.nominationId })
-        .from(votes)
-        .where(and(eq(votes.roundId, roundId), eq(votes.userId, viewerId)))
-        .limit(1)
-    : [];
+  const ballot = contendersVisible ? await readBallots(roundId) : null;
+  const vetoed = ballot?.vetoed ?? new Set<string>();
+  const viewerBallot = ballot?.ballots.find((vote) => vote.userId === viewerId)?.choices ?? [];
+  const viewerVeto = ballot?.vetoes.find((veto) => veto.userId === viewerId)?.nominationId ?? null;
 
   return {
     totalsVisible,
-    viewerVoted: viewerVote.length > 0,
+    viewerVoted: survivingBallot(viewerBallot, vetoed).length > 0,
+    viewerBallot,
     nominationCount: isActiveMember ? rows.length : 0,
     memberPickCounts: isActiveMember ? memberPickCounts : {},
     contendersVisible,
@@ -1733,7 +1804,8 @@ export async function getRoundNominations(
         displayName: row.displayName,
         avatarAssetId: row.avatarAssetId,
       },
-      votedByViewer: viewerVote[0]?.nominationId === row.nomination.id,
+      vetoed: vetoed.has(row.nomination.id),
+      vetoedByViewer: viewerVeto === row.nomination.id,
     })),
   };
 }
@@ -2657,6 +2729,7 @@ export async function getRecentlyCompleted(
 export type ScreeningProvenance = {
   roundNumber: number;
   mode: 'vote' | 'wheel';
+  voteMethod: VoteMethod;
   themeName: string | null;
   nominatedBy: { username: string; displayName: string } | null;
   pitch: string | null;
@@ -2709,6 +2782,7 @@ export async function getScreeningProvenance(
   return {
     roundNumber: round.roundNumber,
     mode: round.mode,
+    voteMethod: round.voteMethod,
     themeName: round.themeName,
     nominatedBy: winner ? { username: winner.username, displayName: winner.displayName } : null,
     pitch: winner?.pitch ?? null,
@@ -2738,6 +2812,7 @@ export type ClubPulse = {
     status: SelectionRound['status'];
     pickCount: number;
     voteCount: number;
+    vetoedIds: string[];
     picksClosedAt: string | null;
     hasWinner: boolean;
   } | null;
@@ -2774,15 +2849,16 @@ export async function getClubPulse(clubId: string, screeningId?: string | null):
     screeningId ? getScreeningById(screeningId).catch(() => null) : getUpcomingScreening(clubId).then((row) => row?.screening ?? null),
   ]);
 
-  const [pickCountRow, voteCountRow] = round
+  const [pickCountRow, voteCountRow, vetoRows] = round
     ? await Promise.all([
         db
           .select({ value: count() })
           .from(nominations)
           .where(and(eq(nominations.roundId, round.id), isNull(nominations.withdrawnAt))),
         db.select({ value: count() }).from(votes).where(eq(votes.roundId, round.id)),
+        db.select({ id: vetoes.nominationId }).from(vetoes).where(eq(vetoes.roundId, round.id)).orderBy(asc(vetoes.nominationId)),
       ])
-    : [null, null];
+    : [null, null, null];
 
   const [goingCountRow, discussionCountRow] = screening
     ? await Promise.all([
@@ -2834,6 +2910,7 @@ export async function getClubPulse(clubId: string, screeningId?: string | null):
           status: round.status,
           pickCount: Number(pickCountRow?.[0]?.value ?? 0),
           voteCount: Number(voteCountRow?.[0]?.value ?? 0),
+          vetoedIds: vetoRows?.map((row) => row.id) ?? [],
           picksClosedAt: round.picksClosedAt?.toISOString() ?? null,
           hasWinner: Boolean(round.winnerNominationId),
         }
@@ -3120,7 +3197,7 @@ export async function getClubAttention(userId: string): Promise<ClubAttentionIte
     .filter((round) => round.status === 'winner_selected')
     .map((round) => round.id);
 
-  const [nominationRows, voteRows, pollRows, attendanceRows, ratingRows] = await Promise.all([
+  const [nominationRows, voteRows, vetoRows, pollRows, attendanceRows, ratingRows] = await Promise.all([
     activeRoundIds.length
       ? db
           .select({ roundId: nominations.roundId, userId: nominations.nominatedByUserId })
@@ -3129,9 +3206,12 @@ export async function getClubAttention(userId: string): Promise<ClubAttentionIte
       : Promise.resolve([]),
     activeRoundIds.length
       ? db
-          .select({ roundId: votes.roundId })
+          .select({ roundId: votes.roundId, nominationId: votes.nominationId, ranking: votes.ranking })
           .from(votes)
           .where(and(inArray(votes.roundId, activeRoundIds), eq(votes.userId, userId)))
+      : Promise.resolve([]),
+    activeRoundIds.length
+      ? db.select({ id: vetoes.nominationId }).from(vetoes).where(inArray(vetoes.roundId, activeRoundIds))
       : Promise.resolve([]),
     winnerRoundIds.length
       ? db
@@ -3166,7 +3246,13 @@ export async function getClubAttention(userId: string): Promise<ClubAttentionIte
     const key = `${nomination.roundId}:${nomination.userId}`;
     nominationCount.set(key, (nominationCount.get(key) ?? 0) + 1);
   }
-  const votedRoundIds = new Set(voteRows.map((vote) => vote.roundId));
+  // A vote whose every choice has been vetoed no longer counts as having voted.
+  const vetoedIds = new Set(vetoRows.map((row) => row.id));
+  const votedRoundIds = new Set(
+    voteRows
+      .filter((vote) => survivingBallot(vote.ranking ?? [vote.nominationId], vetoedIds).length > 0)
+      .map((vote) => vote.roundId),
+  );
   const pollByRound = new Map<string, { viewerResponded: boolean; responseCount: number }>();
   for (const poll of pollRows) {
     const state = pollByRound.get(poll.roundId) ?? { viewerResponded: false, responseCount: 0 };

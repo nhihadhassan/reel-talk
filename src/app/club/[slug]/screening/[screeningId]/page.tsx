@@ -17,6 +17,7 @@ import { RatingNumber } from '@/components/film/stars';
 import { Badge, Divider, EmptyState, SectionHeading } from '@/components/ui/primitives';
 import { CommentIcon, SettingsIcon } from '@/components/ui/icons';
 import { Avatar } from '@/components/user/avatar';
+import { scoreLabel } from '@/lib/ballot';
 import { googleCalendarUrl } from '@/lib/calendar';
 import { filmHref, userHref } from '@/lib/links';
 import { formatClubDateTime, formatRuntime, pluralize, relativeTime } from '@/lib/utils';
@@ -257,7 +258,7 @@ export default async function ScreeningPage({
                 )}
                 {provenance.mode === 'wheel'
                   ? ` — the wheel picked it from ${pluralize(provenance.contenderCount, 'pick')}.`
-                  : ` — won with ${pluralize(provenance.voteCount, 'vote')} from ${pluralize(
+                  : ` — won with ${scoreLabel(provenance.voteMethod, provenance.voteCount)} from ${pluralize(
                       provenance.contenderCount,
                       'pick',
                     )}.`}

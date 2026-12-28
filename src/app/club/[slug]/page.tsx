@@ -463,13 +463,17 @@ export default async function ClubDashboard({
                   roundId={round.id}
                   status={round.status}
                   totalsVisible={nominations.totalsVisible}
+                  voteMethod={round.voteMethod}
+                  vetoesAllowed={round.vetoesAllowed}
                   viewerVoted={nominations.viewerVoted}
+                  viewerBallot={nominations.viewerBallot}
                   memberCount={club.memberCount}
                   winnerNominationId={round.winnerNominationId}
                   nominations={nominations.nominations.map((n) => ({
                     id: n.id,
                     voteCount: n.voteCount,
-                    votedByViewer: n.votedByViewer,
+                    vetoed: n.vetoed,
+                    vetoedByViewer: n.vetoedByViewer,
                     pitch: n.pitch,
                     nominatedBy: n.nominatedBy,
                     movie: {

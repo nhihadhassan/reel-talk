@@ -22,6 +22,7 @@ import {
   tags,
   userMovieState,
   users,
+  vetoes,
   votes,
 } from '@/server/db/schema';
 import { NotFoundError } from '@/server/errors';
@@ -126,17 +127,18 @@ function listRows(userId: string) {
 }
 
 async function simpleSections(userId: string) {
-  const [favourites, entryTags, memberships, queue, nominationsByUser, userVotes, ratings, attendance] = await Promise.all([
+  const [favourites, entryTags, memberships, queue, nominationsByUser, userVotes, userVetoes, ratings, attendance] = await Promise.all([
     db.select({ position: favoriteFilms.position, movieId: favoriteFilms.movieId }).from(favoriteFilms).where(eq(favoriteFilms.userId, userId)).orderBy(asc(favoriteFilms.position)),
     db.select({ entryId: diaryEntryTags.diaryEntryId, name: tags.name }).from(diaryEntryTags).innerJoin(tags, eq(tags.id, diaryEntryTags.tagId)).innerJoin(diaryEntries, eq(diaryEntries.id, diaryEntryTags.diaryEntryId)).where(and(eq(diaryEntries.userId, userId), isNull(diaryEntries.deletedAt))),
     db.select({ id: clubMembers.id, clubId: clubMembers.clubId, role: clubMembers.role, status: clubMembers.status, joinedAt: clubMembers.joinedAt }).from(clubMembers).where(eq(clubMembers.userId, userId)),
     db.select({ id: clubQueueItems.id, clubId: clubQueueItems.clubId, movieId: clubQueueItems.movieId, note: clubQueueItems.note, createdAt: clubQueueItems.createdAt, removedAt: clubQueueItems.removedAt }).from(clubQueueItems).where(eq(clubQueueItems.addedByUserId, userId)),
     db.select({ id: nominations.id, roundId: nominations.roundId, movieId: nominations.movieId, pitch: nominations.pitch, createdAt: nominations.createdAt, withdrawnAt: nominations.withdrawnAt }).from(nominations).where(eq(nominations.nominatedByUserId, userId)),
-    db.select({ id: votes.id, roundId: votes.roundId, nominationId: votes.nominationId, createdAt: votes.createdAt }).from(votes).where(eq(votes.userId, userId)),
+    db.select({ id: votes.id, roundId: votes.roundId, nominationId: votes.nominationId, ranking: votes.ranking, createdAt: votes.createdAt }).from(votes).where(eq(votes.userId, userId)),
+    db.select({ roundId: vetoes.roundId, nominationId: vetoes.nominationId, createdAt: vetoes.createdAt }).from(vetoes).where(eq(vetoes.userId, userId)),
     db.select({ id: clubRatings.id, screeningId: clubRatings.screeningId, rating: clubRatings.rating, createdAt: clubRatings.createdAt }).from(clubRatings).where(eq(clubRatings.userId, userId)),
     db.select({ id: attendances.id, screeningId: attendances.screeningId, rsvp: attendances.rsvp, attended: attendances.attended, respondedAt: attendances.respondedAt, confirmedAt: attendances.confirmedAt }).from(attendances).where(eq(attendances.userId, userId)),
   ]);
-  return { favourites, entryTags, memberships, queue, nominations: nominationsByUser, votes: userVotes, ratings, attendance };
+  return { favourites, entryTags, memberships, queue, nominations: nominationsByUser, votes: userVotes, vetoes: userVetoes, ratings, attendance };
 }
 
 async function recordCount(table: 'diary' | 'state' | 'ownership' | 'lists', userId: string): Promise<number> {
@@ -164,7 +166,7 @@ export async function createAccountExport(userId: string): Promise<{ stream: Pas
   const generatedAt = new Date().toISOString();
   archive.append(JSON.stringify({ schemaVersion: NITRATE_EXPORT_VERSION, exportedAt: generatedAt, profile, sections: {
     favourites: simple.favourites, tags: simple.entryTags, clubMemberships: simple.memberships,
-    clubContributions: { movieIdeas: simple.queue, nominations: simple.nominations, votes: simple.votes },
+    clubContributions: { movieIdeas: simple.queue, nominations: simple.nominations, votes: simple.votes, vetoes: simple.vetoes },
     clubRatings: simple.ratings, attendance: simple.attendance,
     streamedFiles: ['data/diary.json', 'data/film-state.json', 'data/lists.json', 'data/ownership.json'],
   } }, null, 2), { name: 'nitrate.json' });
