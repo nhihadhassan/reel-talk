@@ -19,6 +19,7 @@ const nextConfig: NextConfig = {
     imageSizes: [64, 92, 120, 154, 185, 230, 300],
   },
   experimental: {
+    agentUpgrade: false, // Writes to AGENTS.md too.
     // Server Actions receive image uploads (already downscaled client-side).
     serverActions: { bodySizeLimit: '4mb' },
   },
