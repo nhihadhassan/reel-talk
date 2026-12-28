@@ -30,11 +30,18 @@ async function clubOfThree(owner: Page, friends: [Page, Page], clubName: string)
   return { club, ada, bea, cam };
 }
 
-async function startRound(owner: Page, club: string, how: 'Vote' | 'Spin the wheel') {
+async function startRound(
+  owner: Page,
+  club: string,
+  how: 'Vote' | 'Spin the wheel',
+  { ranked = false, vetoes = false } = {},
+) {
   await owner.goto(`${club}/round/new`);
   await owner.getByRole('button', { name: 'Customize round settings' }).click();
   const sheet = owner.getByRole('dialog');
   await sheet.getByRole('button', { name: new RegExp(`^${how}`) }).click();
+  if (ranked) await sheet.getByRole('button', { name: /^Rank them/ }).click();
+  if (vetoes) await sheet.getByRole('checkbox', { name: /^Give everyone one veto/ }).check();
   await sheet.getByRole('button', { name: 'Start choosing' }).click();
   await owner.waitForURL(`**${club}`);
 }
@@ -171,4 +178,62 @@ test('the wheel chooses for three people', async ({ newVisitor }) => {
   expect(await (await phone.request.get(reveal)).text()).not.toContain(title);
   await phone.getByRole('button', { name: 'Skip to the result' }).click();
   await expect(phone.getByRole('heading', { name: title }).first()).toBeVisible();
+});
+
+test('three people rank their picks and one uses a veto', async ({ newVisitor }) => {
+  const [owner, phone, desk] = [await newVisitor(), await newVisitor({ phone: true }), await newVisitor()];
+  const { club, cam } = await clubOfThree(owner, [phone, desk], 'Orchard Society');
+
+  await startRound(owner, club, 'Vote', { ranked: true, vetoes: true });
+  await pick(owner, club, 'Copper Orchard');
+  await pick(desk, club, 'Paper Weather');
+  await pickOnPhone(phone, club, 'Nine Quiet Rooms');
+  await owner.goto(club);
+  await owner.getByRole('button', { name: 'Open voting' }).click();
+  await expect(owner.getByRole('heading', { name: 'Cast your vote' })).toBeVisible();
+
+  const ballot = (page: Page) => page.getByRole('list', { name: 'Ballot options' });
+  const choice = (page: Page, film: string) => ballot(page).getByRole('listitem').filter({ hasText: film }).getByRole('button').first();
+
+  // Owner ranks two; taking the first out moves the second up.
+  await choice(owner, 'Copper Orchard').click();
+  await choice(owner, 'Nine Quiet Rooms').click();
+  await expect(choice(owner, 'Nine Quiet Rooms')).toContainText('#2');
+  await choice(owner, 'Copper Orchard').click();
+  await expect(choice(owner, 'Nine Quiet Rooms')).toContainText('#1');
+  await choice(owner, 'Copper Orchard').click();
+  await owner.getByRole('button', { name: 'Cast vote' }).click();
+  await expect(owner.getByRole('heading', { name: 'Your vote is in', level: 3 })).toBeVisible();
+
+  // The veto reaches the owner's open page by itself, without a name.
+  await desk.goto(club);
+  await desk.getByRole('button', { name: 'Veto Nine Quiet Rooms' }).click();
+  await expect(desk.getByRole('button', { name: 'Take back your veto of Nine Quiet Rooms' })).toBeVisible();
+  await expect(choice(owner, 'Nine Quiet Rooms')).toContainText('Vetoed');
+  await expect(choice(owner, 'Nine Quiet Rooms')).toBeDisabled();
+  await expect(choice(owner, 'Copper Orchard')).toContainText('#1');
+  await expect(owner.getByRole('button', { name: /^Veto / })).toHaveCount(0);
+  await expect(owner.getByText('two movies have to stay')).toBeVisible();
+
+  await choice(desk, 'Paper Weather').click();
+  await desk.getByRole('button', { name: 'Cast vote' }).click();
+  await expect(desk.getByRole('heading', { name: 'Your vote is in', level: 3 })).toBeVisible();
+  await phone.goto(club);
+  await expect(ballot(phone)).toContainText('Vetoed');
+  expect(await (await phone.request.get(club)).text()).not.toMatch(new RegExp(`vetoedBy"?:.{0,40}${cam.username}`));
+  await choice(phone, 'Paper Weather').click();
+  await choice(phone, 'Copper Orchard').click();
+  await phone.getByRole('button', { name: 'Cast vote' }).click();
+  await expect(phone.getByRole('heading', { name: 'Your vote is in', level: 3 })).toBeVisible();
+
+  // Two movies left: Paper Weather 2 + 2, Copper Orchard 2 + 1.
+  // Closed on a phone-sized screen, where the winner once stayed hidden.
+  await owner.setViewportSize({ width: 375, height: 812 });
+  await owner.getByRole('button', { name: 'Close voting & reveal' }).click();
+  const winner = owner.getByRole('dialog', { name: 'Winning film' });
+  await expect(winner).toContainText('Paper Weather');
+  await expect(winner).toContainText('4 points');
+  await winner.getByRole('button', { name: 'Continue to scheduling' }).click();
+  await owner.setViewportSize({ width: 1360, height: 900 });
+  await expect(ballot(owner)).toContainText('3points');
 });

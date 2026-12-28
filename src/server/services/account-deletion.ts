@@ -53,7 +53,7 @@ import {
  * Erases what a member wrote and collected.
  *
  * The `users` row stays, emptied and renamed "Deleted account", because three
- * things still point at it: past club rounds (picks, votes, attendance and
+ * things still point at it: past club rounds (picks, votes, vetoes, attendance and
  * scores, without any words), reports, and the moderation log. The privacy
  * page lists exactly these, so change both together.
  */

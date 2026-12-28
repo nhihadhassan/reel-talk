@@ -490,7 +490,7 @@ suite('nitrate integration', () => {
     expect(nominationsBefore.nominations[0].movie.id).toBe(heat.id);
     expect(nominationsBefore.memberPickCounts[maya.id]).toBe(1);
     await expect(
-      castVote(round.id, alex.id, nominationsBefore.nominations[0].id),
+      castVote(round.id, alex.id, [nominationsBefore.nominations[0].id]),
     ).rejects.toThrow(/not open/i);
 
     await openVoting(round.id, alex.id);
@@ -510,12 +510,12 @@ suite('nitrate integration', () => {
     expect(nominationsOpen.totalsVisible).toBe(false);
     expect(heatNomination.voteCount).toBe(0);
 
-    await castVote(round.id, alex.id, heatNomination.id);
-    await castVote(round.id, maya.id, heatNomination.id);
-    await castVote(round.id, noor.id, stalkerNomination.id);
+    await castVote(round.id, alex.id, [heatNomination.id]);
+    await castVote(round.id, maya.id, [heatNomination.id]);
+    await castVote(round.id, noor.id, [stalkerNomination.id]);
     // Changing your mind moves the vote rather than adding one.
-    await castVote(round.id, noor.id, heatNomination.id);
-    await castVote(round.id, noor.id, stalkerNomination.id);
+    await castVote(round.id, noor.id, [heatNomination.id]);
+    await castVote(round.id, noor.id, [stalkerNomination.id]);
 
     const result = await closeVoting(round.id, alex.id);
     expect(result.winner?.movie.id).toBe(heat.id);

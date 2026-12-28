@@ -11,6 +11,7 @@ import { Field, FormError, inputClass } from '@/components/ui/primitives';
 import { Sheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
 import { ThemeBadge } from '@/components/club/theme-badge';
+import type { TieBreak, VoteMethod } from '@/lib/ballot';
 import type { RoundStatus } from '@/lib/types';
 import {
   cancelRoundAction,
@@ -69,7 +70,7 @@ export function RoundControls({
   const [pending, startTransition] = useTransition();
   const [extending, setExtending] = useState(false);
   const [deadline, setDeadline] = useState(localDateTimeValue(2));
-  const [winner, setWinner] = useState<{ title: string; slug: string; votes: number; tied: boolean } | null>(
+  const [winner, setWinner] = useState<{ title: string; slug: string; votes: number; voteMethod: VoteMethod; tieBreak: TieBreak | null } | null>(
     null,
   );
 
@@ -206,7 +207,8 @@ export function RoundControls({
                 title: result.data.movieTitle,
                 slug: result.data.movieSlug,
                 votes: result.data.voteCount,
-                tied: result.data.tied,
+                voteMethod: result.data.voteMethod,
+                tieBreak: result.data.tieBreak,
               });
             })
           }
@@ -241,7 +243,8 @@ export function RoundControls({
           title={winner.title}
           slug={winner.slug}
           votes={winner.votes}
-          tied={winner.tied}
+          voteMethod={winner.voteMethod}
+          tieBreak={winner.tieBreak}
           onClose={() => {
             setWinner(null);
             router.refresh();
@@ -319,6 +322,8 @@ export function StartRoundSheet({
   const toast = useToast();
   const [title, setTitle] = useState('');
   const [mode, setMode] = useState<'vote' | 'wheel'>('wheel');
+  const [voteMethod, setVoteMethod] = useState<VoteMethod>('single');
+  const [vetoesAllowed, setVetoesAllowed] = useState(false);
   const [limit, setLimit] = useState(1);
   const [nominationsClose, setNominationsClose] = useState(localDateTimeValue(3));
   const [votingClose, setVotingClose] = useState(localDateTimeValue(5));
@@ -346,6 +351,8 @@ export function StartRoundSheet({
                   clubId,
                   title: title.trim() || null,
                   mode,
+                  voteMethod,
+                  vetoesAllowed,
                   nominationLimitPerMember: limit,
                   nominationsCloseAt: nominationsClose
                     ? new Date(nominationsClose).toISOString()
@@ -399,6 +406,40 @@ export function StartRoundSheet({
             />
           </div>
         </fieldset>
+
+        {mode === 'vote' ? (
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium">How should votes count?</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <ModeCard
+                active={voteMethod === 'single'}
+                title="One vote each"
+                body="Everyone chooses one movie. The most votes wins."
+                onClick={() => setVoteMethod('single')}
+              />
+              <ModeCard
+                active={voteMethod === 'ranked'}
+                title="Rank them"
+                body="Everyone puts the movies in order. Higher places earn more points."
+                onClick={() => setVoteMethod('ranked')}
+              />
+            </div>
+            <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-3 rounded-md border border-line px-3 py-2.5">
+              <input
+                type="checkbox"
+                checked={vetoesAllowed}
+                onChange={(event) => setVetoesAllowed(event.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-iris"
+              />
+              <span>
+                <span className="block text-sm font-medium">Give everyone one veto</span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-dim">
+                  A veto takes a movie off the ballot without saying whose it was. Two movies always stay on.
+                </span>
+              </span>
+            </label>
+          </fieldset>
+        ) : null}
 
         <Field label="Round name" htmlFor="round-title" optional>
           <input

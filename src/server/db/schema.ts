@@ -16,6 +16,7 @@
  */
 import { relations, sql } from 'drizzle-orm';
 
+import type { VoteMethod } from '@/lib/ballot';
 import type { ThemeCriteria, ThemeType } from '@/lib/movie-themes';
 import {
   boolean,
@@ -1079,6 +1080,10 @@ export const selectionRounds = nitrate.table(
     themeCriteria: jsonb('theme_criteria').$type<ThemeCriteria | null>(),
     status: roundStatus('status').notNull().default('draft'),
     mode: selectionMode('mode').notNull().default('vote'),
+    /** Vote rounds only: one choice each, or a ranking counted in points. */
+    voteMethod: text('vote_method').$type<VoteMethod>().notNull().default('single'),
+    /** Vote rounds only: each member may strike one movie off the ballot. */
+    vetoesAllowed: boolean('vetoes_allowed').notNull().default(false),
     nominationLimitPerMember: smallint('nomination_limit_per_member').notNull().default(1),
     nominationsCloseAt: timestamp('nominations_close_at', { withTimezone: true }),
     /** Set by an admin when an incomplete round should proceed with the picks in. */
@@ -1130,6 +1135,7 @@ export const nominations = nitrate.table(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     pitch: text('pitch'),
+    /** Written when voting closes. Points rather than votes in a ranked round. */
     voteCount: integer('vote_count').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
@@ -1198,12 +1204,34 @@ export const votes = nitrate.table(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
+    /** Ranked rounds: every choice, favourite first. `nominationId` repeats the first. */
+    ranking: uuid('ranking').array(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     // One eligible vote per member per round.
     uniqueIndex('votes_round_user_key').on(t.roundId, t.userId),
     index('votes_nomination_idx').on(t.nominationId),
+  ],
+);
+
+/**
+ * One movie a member has struck off the ballot. Members only ever learn that a
+ * movie was vetoed, never by whom.
+ */
+export const vetoes = nitrate.table(
+  'vetoes',
+  {
+    roundId: uuid('round_id').notNull().references(() => selectionRounds.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    nominationId: uuid('nomination_id').notNull().references(() => nominations.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // One veto per member per round.
+    primaryKey({ columns: [t.roundId, t.userId] }),
+    index('vetoes_nomination_idx').on(t.nominationId),
+    index('vetoes_user_idx').on(t.userId),
   ],
 );
 

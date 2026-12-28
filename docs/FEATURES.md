@@ -111,6 +111,12 @@ directory.
 - Two ways to decide:
   - **Blind vote** — one vote per member, totals never sent to the client while
     open, winner reveal on close, ties broken by earliest nomination
+    - Optional **ranked** ballots, counted in points: with four movies left, a
+      first place is worth 4, a second 3, and so on. Ties go to the movie with
+      more first places, then to the earliest pick
+    - Optional **vetoes**: one per member, taking a movie off the ballot without
+      naming who did it. It can be taken back until voting closes, at least two
+      movies always stay, and anyone left without a vote is asked to vote again
   - **Spin the wheel** — members submit their configured number of picks, the server picks with
     `crypto.randomInt`, commits the winner behind a row lock, and the client
     animates to a result it did not choose. Spinning again replays the same

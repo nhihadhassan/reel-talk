@@ -104,6 +104,7 @@ The ordered migration journal currently includes:
 | `0017_club_discussion_experience` | Review posts and GIF URLs |
 | `0018_email_confirmation` | When a member confirmed their email. Apply before deploying the code that reads it |
 | `0019_clerk_accounts` | Which Clerk account a member uses |
+| `0020_veto_and_ranked_voting` | Ranked ballots and vetoes. Apply before deploying the code that uses it |
 
 Use the repository's canonical names and `drizzle/meta/_journal.json`. Older
 local files named `0015_club_wheel_overrides` and
