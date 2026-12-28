@@ -401,6 +401,16 @@ export class TmdbProvider implements MovieProvider {
     };
   }
 
+  async findByImdbId(imdbId: string): Promise<string | null> {
+    const raw = await this.request<{ movie_results?: { id: number }[] }>(
+      `/find/${encodeURIComponent(imdbId)}`,
+      { external_source: 'imdb_id' },
+      60 * 60 * 24 * 30,
+    );
+    const id = raw?.movie_results?.[0]?.id;
+    return id ? String(id) : null;
+  }
+
   async watchRegions(): Promise<{ code: string; name: string }[]> {
     const raw = await this.request<{ results?: { iso_3166_1: string; english_name: string }[] }>(
       '/watch/providers/regions',

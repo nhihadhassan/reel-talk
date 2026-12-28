@@ -168,18 +168,34 @@ directory.
 - Respects per-club notification mutes and skips deleted or suspended accounts
 - Admin outbox with per-status counts and a manual flush
 
-## Letterboxd import
+## Imports
 
-Upload → parse → match → preview → resolve → confirm → import → summary.
+From Letterboxd, IMDb, Trakt, Simkl and TV Time. Open → read → match → preview →
+resolve → confirm → import → summary.
 
-- Dependency-free RFC 4180 CSV reader that survives quoted reviews containing
-  commas, quotes and newlines
-- Handles diary, reviews, ratings, watched, watchlist and list exports
+- Files are read in the browser, zips included, and only the films in them are
+  sent. The service is recognised from what is in the files
+- Only films. Series, episodes and games are counted and left out
+- Films are matched by TMDB or IMDb id when the export has one, else by title and
+  year
 - Matching runs in client-driven slices so a large export cannot hit a timeout
 - Ambiguous matches are surfaced with candidate posters for you to pick
 - **Nothing unmatched is ever silently dropped**
-- Idempotent: every diary entry carries a deterministic `externalKey`, so
-  re-running an import is a no-op
+- Idempotent: every diary entry carries a deterministic `externalKey`, and a
+  viewing the diary already has for that film and day is not added again
+- A rating or like already given here wins over the file
+
+| Service | What comes across |
+| --- | --- |
+| Letterboxd | Diary, reviews, ratings, watched, watchlist, lists |
+| IMDb | Ratings, watchlist, lists, check-ins. A rating's date is when it was given, so it is not a diary entry |
+| Trakt | Watch history, ratings, watchlist |
+| Simkl | Films and animated films: watched, ratings, plan to watch. One date per film |
+| TV Time | Films only, from the data request or a browser extension's copy. The service closed in July 2026 |
+
+More than five films on one day in Trakt, Simkl or TV Time means a back catalogue
+marked at once. Those films count as watched, without a diary date. The formats
+come from public descriptions of each export; none is documented by its service.
 
 ## Notifications
 

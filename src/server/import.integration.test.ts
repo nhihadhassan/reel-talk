@@ -1,0 +1,136 @@
+import { randomUUID } from 'node:crypto';
+
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { readExport, type ImportFile } from '@/lib/import';
+import { db } from '@/server/db';
+import { diaryEntries, importRows, listItems, lists, movies, userMovieState, users } from '@/server/db/schema';
+import { createImportBatch, matchBatch, runImport } from '@/server/import/importer';
+import { logFilm, updateFilmState } from '@/server/services/films';
+
+const suite = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+const tag = randomUUID().slice(0, 8);
+const number = Math.floor(Math.random() * 90_000_000) + 10_000_000;
+
+suite('imports from other services', () => {
+  let ids: string[];
+  let films: { id: string; title: string; providerId: string; imdbId: string | null }[];
+
+  beforeAll(async () => {
+    ids = (
+      await db
+        .insert(users)
+        .values(['a', 'b', 'c', 'd'].map((n) => ({ email: `import-${n}-${tag}@example.test`, username: `import_${n}_${tag}`, displayName: n, passwordHash: 'x' })))
+        .returning({ id: users.id })
+    ).map(({ id }) => id);
+    films = await db
+      .insert(movies)
+      .values(
+        ['Alpha', 'Beta', 'Gamma'].map((name, n) => ({
+          provider: 'tmdb', providerId: String(number + n), slug: `import-${tag}-${n}`, title: `${name} ${tag}`, year: 2000 + n, imdbId: `tt${number + n}`,
+        })),
+      )
+      .returning({ id: movies.id, title: movies.title, providerId: movies.providerId, imdbId: movies.imdbId });
+  });
+  afterAll(async () => {
+    if (ids) await db.delete(users).where(inArray(users.id, ids));
+    if (films) await db.delete(movies).where(inArray(movies.id, films.map(({ id }) => id)));
+  });
+
+  const bring = async (person: number, files: ImportFile[], listsAre?: 'list') => {
+    const reading = readExport(files, listsAre);
+    const { batch } = await createImportBatch(ids[person], { ...reading, fileNames: files.map(({ name }) => name) });
+    while ((await matchBatch(ids[person], batch.id)).remaining);
+    const { summary } = await runImport(ids[person], batch.id, { visibility: 'private' });
+    return { batch, summary };
+  };
+  const state = async (person: number, film: number) =>
+    (await db.select().from(userMovieState).where(and(eq(userMovieState.userId, ids[person]), eq(userMovieState.movieId, films[film].id))))[0];
+  const diary = (person: number) =>
+    db.select().from(diaryEntries).where(eq(diaryEntries.userId, ids[person])).orderBy(asc(diaryEntries.watchedDate));
+  const trakt = (n: number, title = films[n].title) => ({ title, year: 1950, ids: { tmdb: Number(films[n].providerId) } });
+  const history = () => [
+    {
+      name: 'watched-history.json',
+      text: JSON.stringify([
+        { watched_at: '2019-06-02T12:00:00Z', movie: trakt(0, 'A title nobody would find') },
+        { watched_at: '2021-06-02T12:00:00Z', movie: trakt(0, 'A title nobody would find') },
+      ]),
+    },
+    { name: 'ratings-movies.json', text: JSON.stringify([{ rating: 8, movie: trakt(0) }]) },
+    { name: 'lists-watchlist.json', text: JSON.stringify([{ movie: trakt(1) }]) },
+  ];
+
+  it('matches by id whatever the title says, and adds nothing the second time', async () => {
+    const { summary, batch } = await bring(0, history());
+    expect(summary).toMatchObject({ diary: 2, watchlist: 1, failed: 0 });
+    expect(batch.source).toBe('trakt');
+    expect((await diary(0)).map(({ watchedDate, rating, isRewatch, visibility }) => ({ watchedDate, rating, isRewatch, visibility }))).toEqual([
+      { watchedDate: '2019-06-02', rating: null, isRewatch: false, visibility: 'private' },
+      { watchedDate: '2021-06-02', rating: 8, isRewatch: true, visibility: 'private' },
+    ]);
+    expect(await state(0, 0)).toMatchObject({ rating: 8, watched: true, logCount: 2, lastWatchedDate: '2021-06-02' });
+    await bring(0, history());
+    expect(await diary(0)).toHaveLength(2);
+    expect((await state(0, 0)).logCount).toBe(2);
+  });
+
+  it('does not log one viewing twice when it comes from two services', async () => {
+    await bring(0, [{
+      name: 'SimklBackup.json',
+      text: JSON.stringify({ movies: [{ status: 'completed', last_watched_at: '2021-06-02T12:00:00Z', movie: { title: 'x', ids: { imdb: films[0].imdbId } } }] }),
+    }]);
+    expect(await diary(0)).toHaveLength(2);
+  });
+
+  it('adds a review to a viewing it already has, but never shows it more widely than asked', async () => {
+    const review = (day: string) => [{
+      name: 'reviews.csv',
+      text: `Date,Name,Year,Letterboxd URI,Rating,Rewatch,Review,Tags,Watched Date\n${day},${films[0].title},2000,,4,,Worth the wait.,,${day}`,
+    }];
+    await bring(0, review('2021-06-02'));
+    expect((await diary(0)).map(({ reviewText }) => reviewText)).toEqual([null, 'Worth the wait.']);
+    const [first] = await diary(0);
+    await db.update(diaryEntries).set({ visibility: 'public' }).where(eq(diaryEntries.id, first.id));
+    expect((await bring(0, review('2019-06-02'))).summary).toMatchObject({ failed: 1 });
+    expect((await diary(0))[0]).toMatchObject({ reviewText: null, visibility: 'public' });
+  });
+
+  it('leaves what the member already said here alone', async () => {
+    await updateFilmState(ids[1], films[0].id, { rating: 3, liked: true });
+    await logFilm({
+      userId: ids[1], movieId: films[1].id, watchedDate: '2020-01-01', rating: 4, liked: false, reviewText: null, containsSpoilers: false, visibility: 'private', tags: [],
+    });
+    await bring(1, history());
+    expect(await state(1, 0)).toMatchObject({ rating: 3, liked: true });
+    // Seen here already, so an old watchlist does not put it back.
+    expect(await state(1, 1)).toMatchObject({ rating: 4, inWatchlist: false });
+  });
+
+  it('adds to an imported IMDb list instead of making another', async () => {
+    const file = (...rows: number[]) => [{
+      name: 'abc-123.csv',
+      text: ['Position,Const,Created,Description,Title,Title Type,Year', ...rows.map((n, i) => `${i + 1},${films[n].imdbId},2020-01-01,,Wrong name,Movie,1900`)].join('\n'),
+    }];
+    await bring(2, file(0, 1), 'list');
+    await bring(2, file(0, 1, 2), 'list');
+    const mine = await db.select().from(lists).where(eq(lists.userId, ids[2]));
+    expect(mine).toMatchObject([{ title: 'IMDb abc-123', visibility: 'private', itemCount: 3, description: 'Imported from IMDb.' }]);
+    expect(await db.select().from(listItems).where(eq(listItems.listId, mine[0].id))).toHaveLength(3);
+  });
+
+  it('falls back to the English title, and keeps what it cannot find', async () => {
+    const { batch } = await bring(3, [{
+      name: 'tracking-prod-records.csv',
+      text: [
+        'uuid,type,created_at,movie_name,entity_type,alpha_range_key,release_date',
+        `u1,watch,2020-01-02 12:00:00,기생충,movie,watch-alpha-gamma-${tag},2002-01-01 00:00:00`,
+        `u2,watch,2020-01-03 12:00:00,Missing ${tag},movie,watch-alpha-missing-${tag},1931-01-01 00:00:00`,
+      ].join('\n'),
+    }]);
+    expect((await diary(3)).map(({ movieId }) => movieId)).toEqual([films[2].id]);
+    const rows = await db.select().from(importRows).where(eq(importRows.batchId, batch.id)).orderBy(importRows.matchStatus);
+    expect(rows.map(({ matchStatus }) => matchStatus).sort()).toEqual(['imported', 'unmatched']);
+  });
+});

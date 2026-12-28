@@ -358,8 +358,9 @@ export async function logFilm(input: LogFilmInput): Promise<LogFilmResult> {
       input.movieId,
       {
         watched: true,
-        rating: input.rating ?? undefined,
-        liked: input.liked,
+        // An old viewing from a file must not replace what the member thinks now.
+        rating: input.source === 'import' && before.rating !== null ? undefined : (input.rating ?? undefined),
+        liked: input.source === 'import' ? input.liked || undefined : input.liked,
         inWatchlist: false,
       },
       { tx, emitActivity: false },

@@ -465,7 +465,8 @@ of leaning on `VERCEL_PROJECT_PRODUCTION_URL`, which only exists inside Vercel.
 | 27 Dec 2026 | Next.js 15.5.31 → 16.5.3 — the React bundled with 15 sometimes redrew a page on load, and left the screen unchanged after a save and refresh |
 | 28 Dec 2026 | Ranked voting and one veto each, chosen per round; migration `0020` |
 | 28 Dec 2026 | Reminders on phones; migration `0021` |
-| Pending | Streaming services and the club filter; migration `0022` |
+| 28 Dec 2026 | Streaming services and the club filter; migration `0022` |
+| Pending | Imports from IMDb, Trakt, Simkl and TV Time, read in the browser |
 
 ---
 

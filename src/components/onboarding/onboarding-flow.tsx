@@ -181,7 +181,7 @@ export function OnboardingFlow({
           <div className="mt-10 flex gap-2">
             {!invite ? (
               <Button asChild variant="primary" size="lg">
-                <Link href="/import?returnTo=%2Fonboarding%3Fstep%3D1">Import from Letterboxd</Link>
+                <Link href="/import?returnTo=%2Fonboarding%3Fstep%3D1">Import your history</Link>
               </Button>
             ) : null}
             <Button variant={invite ? 'primary' : 'outline'} size="lg" onClick={next}>
@@ -472,9 +472,9 @@ export function OnboardingFlow({
                 href="/import"
                 className="block rounded-lg border border-line p-4 transition-colors hover:border-line-strong"
               >
-                <p className="font-display text-xl">Import from Letterboxd</p>
+                <p className="font-display text-xl">Import your history</p>
                 <p className="mt-1 text-sm text-muted">
-                  Bring your diary, ratings, reviews and watchlist across.
+                  From Letterboxd, IMDb, Trakt, Simkl or TV Time.
                 </p>
               </Link>
             </div>

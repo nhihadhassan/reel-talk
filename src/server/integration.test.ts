@@ -84,7 +84,7 @@ import {
   resolveMovie,
 } from '@/server/movies/catalog';
 import { pruneCatalogue } from '@/server/movies/cleanup';
-import { matchBatch, runImport } from '@/server/import/letterboxd';
+import { matchBatch, runImport } from '@/server/import/importer';
 import { wheelWinnerEmail } from '@/server/email/templates';
 import { consumeRateLimit } from '@/server/rate-limit';
 import { getHomeFeed } from '@/server/services/feed';

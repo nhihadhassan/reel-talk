@@ -81,7 +81,7 @@ export async function LandingPage() {
             href="/import"
             className="mt-6 inline-flex min-h-9 items-center gap-1.5 rounded-md border border-line px-3 text-sm text-muted transition-colors hover:border-line-strong hover:text-text"
           >
-            Already on Letterboxd? Bring your history with you
+            On Letterboxd, IMDb or Trakt? Bring your history with you
           </Link>
         </Container>
 

@@ -21,10 +21,10 @@ const HISTORY = [
   csv('watchlist.csv', ['Date,Name,Year,Letterboxd URI', '2024-01-01,Copper Orchard,1987,https://boxd.it/b1']),
 ];
 
-async function importHistory(page: Page) {
+async function importHistory(page: Page, files = HISTORY) {
   // The file box only listens once the page has finished starting up.
   await page.waitForLoadState('networkidle');
-  await page.locator('input[type=file]').setInputFiles(HISTORY);
+  await page.locator('input[type=file]').setInputFiles(files);
   await expect(page.getByRole('heading', { name: 'Review before importing' })).toBeVisible();
 }
 
@@ -37,7 +37,7 @@ test('a member brings their history in and takes it out again', async ({ newVisi
   const page = await newVisitor();
   await page.goto('/signup');
   const member = await signUp(page, 'Dee');
-  await page.getByRole('main').getByRole('link', { name: 'Import from Letterboxd' }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Import your history' }).click();
   await page.waitForURL(/\/import\?/);
 
   await importHistory(page);
@@ -79,4 +79,40 @@ test('a member brings their history in and takes it out again', async ({ newVisi
   await stranger.goto(`/@${member.username}/diary`);
   await expect(stranger.getByText('The Lantern Harbour')).toHaveCount(0);
   expect((await stranger.request.get('/api/account/export')).status()).toBe(401);
+});
+
+test('a member brings an IMDb list and an older history from Trakt', async ({ newVisitor }) => {
+  const page = await newVisitor();
+  await page.goto('/signup');
+  await signUp(page, 'Ola');
+  await page.goto('/import');
+  await page.waitForLoadState('networkidle');
+
+  // IMDb names its downloads with an id, so the member says what the list is.
+  await page.locator('input[type=file]').setInputFiles([
+    csv('0a1b2c.csv', ['Position,Const,Created,Title,Title Type,Year', '1,tt9999901,2024-01-01,Paper Weather,Movie,2003']),
+  ]);
+  await expect(page.getByRole('heading', { name: 'Is this your IMDb watchlist?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Yes, my watchlist' }).click();
+  await expect(page.getByRole('heading', { name: 'Review before importing' })).toBeVisible();
+  await finishImport(page);
+  await page.getByRole('button', { name: 'Import more' }).click();
+
+  const json = (name: string, value: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
+  await importHistory(page, [
+    json('watched-history-1.json', [
+      // The id is The Lantern Harbour's, and settles it.
+      { type: 'movie', watched_at: '2022-05-06T12:00:00Z', movie: { title: 'Another name entirely', year: 1990, ids: { tmdb: 9_000_001 } } },
+      { type: 'episode', watched_at: '2022-05-06T12:00:00Z', show: { title: 'A series' } },
+    ]),
+  ]);
+  await expect(page.getByText('We left out 1 series or episode entry from Trakt.')).toBeVisible();
+  await finishImport(page);
+
+  const response = await page.request.get('/api/account/export');
+  const path = test.info().outputPath('export.zip');
+  await (await import('node:fs/promises')).writeFile(path, await response.body());
+  const read = (name: string) => execFileSync('unzip', ['-p', path, name], { encoding: 'utf8' });
+  expect(read('letterboxd/diary.csv')).toMatch(/The Lantern Harbour.*2022-05-06/);
+  expect(read('letterboxd/watchlist.csv')).toContain('Paper Weather');
 });
