@@ -307,7 +307,9 @@ export async function logFilm(input: LogFilmInput): Promise<LogFilmResult> {
           reviewText: input.reviewText,
           containsSpoilers: input.containsSpoilers,
           viewingContext: input.viewingContext ?? null,
-          visibility: input.visibility,
+          // Bringing the same file in again must not publish what is already here.
+          visibility:
+            input.source === 'import' && !existing.deletedAt ? existing.visibility : input.visibility,
           updatedAt: new Date(),
           deletedAt: null,
         })

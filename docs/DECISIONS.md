@@ -434,6 +434,7 @@ of leaning on `VERCEL_PROJECT_PRODUCTION_URL`, which only exists inside Vercel.
 | 27 Aug 2026 | Product polish pass: cinematic landing page, curated Explore rails, Home "Right now" band, club lifecycle clarity, live club updates via polling, CI added |
 | 8 Sep 2026 | Mobile-first Movie Club redesign; three production bugs fixed (monthly-club home crash, withdraw/re-pick, reveal lock-out); migration `0013` |
 | 8 Sep 2026 | Movie night: RSVP retired once the night has passed, poster card on the club home, editable after booking, invite link (`0014`) and Google Calendar link |
+| 27 Dec 2026 | Next.js 15.5.31 → 16.5.3 — the React bundled with 15 sometimes redrew a page on load, and left the screen unchanged after a save and refresh |
 
 ---
 

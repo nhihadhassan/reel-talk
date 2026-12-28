@@ -51,9 +51,9 @@ including the unresolved club aggregate blind-rating gap.
 
 ## Stack and architecture
 
-Next.js 15.5.x (App Router), React 19, strict TypeScript, Tailwind CSS 4,
+Next.js 16.5.x (App Router), React 19, strict TypeScript, Tailwind CSS 4,
 PostgreSQL, Drizzle, custom sessions, TMDB and Resend.
-Use Node **20 or newer**; the lockfile is authoritative for dependency versions.
+Use Node **20.9 or newer**; the lockfile is authoritative for dependency versions.
 
 ```text
 src/app/          Pages, API routes, server rendering and gated dev fixtures
@@ -61,9 +61,10 @@ src/components/   Shared UI and interactive workflows
 src/server/       Services, actions, auth, privacy, providers, email and import
 src/server/db/    63 tables in the dedicated nitrate schema
 src/lib/          Shared helpers, pure domain logic and brand configuration
-drizzle/          Ordered SQL migrations and metadata, 0000 through 0018
+drizzle/          Ordered SQL migrations and metadata, 0000 through 0019
 scripts/          Deliberate migration and local storage commands
 test/             Test guards and storage safety tests
+e2e/              Browser tests of whole journeys
 ```
 
 Authorization belongs on the server. Film state changes share one service;
@@ -91,12 +92,16 @@ npm run verify       # TypeScript, lint, unit tests, production build
 npm run test:storage # Temporary-repository cleanup safety checks
 ```
 
-Database integration is separate and opt-in:
+Database and browser tests need a disposable database. GitHub runs both on
+every pull request:
 
 ```bash
-# Point TEST_DATABASE_URL at a distinct disposable database first.
+# Point TEST_DATABASE_URL at a distinct disposable database first. The browser
+# tests accept only one on this computer, and it must offer TLS.
 npm run db:migrate:test
 npm run test:integration
+npx playwright install chromium   # once
+npm run test:browser              # builds and starts its own copy of the app
 ```
 
 ## Free up local disk space

@@ -5,14 +5,20 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     name: Verify
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Dummy values only — the whole app is force-dynamic and every DB access
     # is lazy, so typecheck/lint/test/build never need a live database.
-    # test:integration (opt-in, requires its own TEST_DATABASE_URL) is
-    # deliberately not run here.
     env:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_dummy
       SESSION_SECRET: ci-dummy-secret-at-least-32-bytes-long-000000
@@ -34,3 +40,73 @@ jobs:
 
       - name: Verify local storage safeguards
         run: npm run test:storage
+
+  # Both jobs below write to a database made for the run on the runner itself.
+  # It is the runner's own PostgreSQL, not a service container, because the app
+  # always connects over TLS and the containers do not offer it.
+  database:
+    name: Database tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TEST_DATABASE_URL: postgresql://ci:ci@localhost:5432/reeltalk_test
+      SESSION_SECRET: ci-dummy-secret-at-least-32-bytes-long-000000
+      MOVIE_PROVIDER: offline
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - &start-database
+        name: Start an empty database
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -v ON_ERROR_STOP=1 \
+            -c "create role ci login superuser password 'ci'" \
+            -c "create database reeltalk_test owner ci"
+
+      - name: Apply every migration
+        run: npm run db:migrate:test
+
+      - name: Run the database tests
+        run: npm run test:integration
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TEST_DATABASE_URL: postgresql://ci:ci@localhost:5432/reeltalk_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+
+      - *start-database
+
+      - name: Run the browser tests
+        run: npm run test:browser
+
+      - name: Keep what the browser saw if a test failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-results
+          path: test-results/
+          retention-days: 7

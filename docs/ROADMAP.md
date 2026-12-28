@@ -26,10 +26,8 @@ measured checks and unresolved defects belong in [STATUS](STATUS.md).
   reduced motion on physical devices. Push subscriptions/delivery remain unbuilt.
 - Audit test data and admin ownership before any account cleanup. Preserve live
   club history; do not assume the database still has a single test account.
-- Review a compatibility-tested dependency upgrade and migrate deprecated
-  `next lint` to the ESLint CLI before moving to Next 16. GitHub reported 18
-  default-branch vulnerability alerts during this publication (2 critical,
-  5 high, 11 moderate); take a fresh local advisory inventory during remediation.
+- Next 16's new React lint rules are off in `eslint.config.mjs`. Turn them on
+  one at a time if the React Compiler is ever adopted.
 - Add actionable runtime error monitoring and alerts if required for operation.
 - Monitor PostgreSQL media volume before moving uploads to object storage.
 

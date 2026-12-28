@@ -130,11 +130,16 @@ export function ImportWizard({
       }
       setMatching(false);
       if (cancelled) return;
-      // `replace` alone is a no-op when the URL already carries this batch —
-      // which it does on any resumed import — so refresh to force the server
-      // component to re-read the batch and hand us the preview.
-      router.replace(`/import?batch=${batchId}`);
-      router.refresh();
+      // One or the other, never both: a refresh sent alongside `replace` can
+      // reload the old address last and leave the member on "Finishing up".
+      // A resumed import is already at its address, where `replace` does nothing.
+      const search = new URLSearchParams(window.location.search);
+      if (search.get('batch') === batchId) {
+        router.refresh();
+      } else {
+        search.set('batch', batchId!);
+        router.replace(`/import?${search}`);
+      }
     }
 
     void loop();

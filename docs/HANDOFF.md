@@ -23,7 +23,7 @@ Profiles are implemented at `/u/[username]`; `/@username` URLs are rewrites.
 
 ## Local setup
 
-Use Node 20+ and the committed npm lockfile.
+Use Node 20.9+ and the committed npm lockfile.
 
 ```bash
 npm ci
@@ -103,6 +103,7 @@ The ordered migration journal currently includes:
 | `0016_club_wheel_overrides` | Manager pool/result attribution and result mode |
 | `0017_club_discussion_experience` | Review posts and GIF URLs |
 | `0018_email_confirmation` | When a member confirmed their email. Apply before deploying the code that reads it |
+| `0019_clerk_accounts` | Which Clerk account a member uses |
 
 Use the repository's canonical names and `drizzle/meta/_journal.json`. Older
 local files named `0015_club_wheel_overrides` and
@@ -125,9 +126,17 @@ npm run test:storage
 git diff --check
 ```
 
-The default suite does not run the writing database integration tests. Test
+`npm run verify` does not run the tests that write to a database. Test
 counts belong in [STATUS](STATUS.md), where the date and coverage are explicit.
-CI uses Node 20 and runs `npm ci` plus `npm run verify` on pull requests and main.
+CI uses Node 22 and runs three jobs on pull requests and main: `npm run verify`
+with the storage checks, the database tests, and the browser tests. The last two
+each build an empty database from the migrations, on the runner's own PostgreSQL.
+
+The browser tests in `e2e/` cover sign-up, email confirmation, password reset, a
+voting round and a wheel round with three people, and import and export. They
+run against a production build. Email goes to the server log, films come from
+the test database, and any page error fails the test. If one fails in GitHub,
+its trace is attached to the run for a week.
 
 GitHub `main` is connected to Vercel production. Before publishing runtime
 changes, inspect the database migration state, run appropriate verification,

@@ -17,6 +17,13 @@ historical, adds safe storage commands and tests, excludes nested agent sources
 from TypeScript, moves mockups outside public assets, and preserves spoiler
 labels on the profile's recent-diary snippets. It does not add a new SQL migration.
 
+## Update, 27 December 2026
+
+The database tests (80) and six browser tests now run in GitHub on every pull
+request. The browser tests cover sign-up, email confirmation, password reset,
+voting and wheel rounds with three people, and import and export. The table
+below is the October review.
+
 ## Verification
 
 | Check | Evidence / coverage |

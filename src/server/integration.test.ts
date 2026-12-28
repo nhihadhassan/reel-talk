@@ -1215,6 +1215,18 @@ suite('nitrate integration', () => {
       .where(eq(diaryEntries.importBatchId, batch.id));
     expect(entries.map((entry) => entry.visibility)).toEqual(['private', 'private']);
 
+    // The same file again, now with a wider audience: what is here stays private.
+    await db
+      .update(importRows)
+      .set({ matchStatus: 'matched' })
+      .where(eq(importRows.batchId, batch.id));
+    await runImport(maya.id, batch.id, { visibility: 'public' });
+    const again = await db
+      .select({ visibility: diaryEntries.visibility })
+      .from(diaryEntries)
+      .where(eq(diaryEntries.importBatchId, batch.id));
+    expect(again.map((entry) => entry.visibility)).toEqual(['private', 'private']);
+
     await expect(matchBatch(noor.id, batch.id)).rejects.toThrow('not your import');
 
     await db.delete(diaryEntries).where(eq(diaryEntries.importBatchId, batch.id));

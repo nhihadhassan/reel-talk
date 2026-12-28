@@ -8,6 +8,8 @@ const clerkKey = clerkPublicKey(process.env);
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Stops `next dev` writing its own AGENTS.md into the repository.
+  agentRules: false,
   images: {
     // Artwork comes straight from TMDB's CDN; Vercel's optimizer is not used.
     loader: 'custom',
