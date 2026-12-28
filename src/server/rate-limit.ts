@@ -38,6 +38,8 @@ export const LIMITS = {
   mention: { limit: 40, windowSeconds: 60 * 60 },
   import: { limit: 5, windowSeconds: 60 * 60 },
   upload: { limit: 30, windowSeconds: 60 * 60 },
+  push_device: { limit: 30, windowSeconds: 60 * 60 },
+  push_test: { limit: 10, windowSeconds: 60 * 60 },
   search: { limit: 300, windowSeconds: 60 * 60 },
 } satisfies Record<string, Bucket>;
 

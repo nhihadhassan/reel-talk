@@ -2,8 +2,10 @@ import 'server-only';
 
 import { and, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 
+import { phoneReminder } from '@/lib/reminders';
 import { db, type DbOrTx } from '@/server/db';
 import { blocks, clubMembers, notifications, users, type Notification } from '@/server/db/schema';
+import { sendPushSoon } from '@/server/services/push';
 
 type NotificationType = Notification['type'];
 
@@ -22,6 +24,13 @@ export type NotifyInput = {
   /** Stable subject-level key used to collapse a burst into one counted row. */
   groupKey?: string;
 };
+
+/** Marks a notification for the member's phones. It is sent once the change is saved. */
+function queueForPhones(type: NotificationType): Date | null {
+  if (!phoneReminder(type)) return null;
+  sendPushSoon();
+  return new Date();
+}
 
 /**
  * Fan-out is deliberately conservative: never notify yourself, never notify
@@ -79,6 +88,7 @@ export async function notify(input: NotifyInput, tx: DbOrTx = db): Promise<void>
       clubId: input.clubId ?? null,
       metadata: input.metadata ?? {},
       dedupeKey: input.dedupeKey ?? null,
+      pushQueuedAt: queueForPhones(input.type),
     })
     .onConflictDoNothing();
 }
@@ -86,7 +96,7 @@ export async function notify(input: NotifyInput, tx: DbOrTx = db): Promise<void>
 /** Notifies every active member of a club except the actor. One statement. */
 export async function notifyClub(
   clubId: string,
-  input: Omit<NotifyInput, 'userId' | 'clubId'>,
+  input: Omit<NotifyInput, 'userId' | 'clubId'> & { except?: string[] },
   tx: DbOrTx = db,
 ): Promise<void> {
   const members = await tx
@@ -100,8 +110,9 @@ export async function notifyClub(
       ),
     );
 
-  const recipients = members.map((m) => m.userId).filter((id) => id !== input.actorId);
+  const recipients = members.map((m) => m.userId).filter((id) => id !== input.actorId && !input.except?.includes(id));
   if (!recipients.length) return;
+  const pushQueuedAt = queueForPhones(input.type);
 
   await tx
     .insert(notifications)
@@ -117,6 +128,7 @@ export async function notifyClub(
         clubId,
         metadata: input.metadata ?? {},
         dedupeKey: input.dedupeKey ? `${input.dedupeKey}:${userId}` : null,
+        pushQueuedAt,
       })),
     )
     .onConflictDoNothing();

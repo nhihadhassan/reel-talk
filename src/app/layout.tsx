@@ -3,11 +3,13 @@ import { Inter, Instrument_Serif } from 'next/font/google';
 
 import { AppShell } from '@/components/nav/app-shell';
 import { Providers } from '@/components/providers';
+import { ReminderSync } from '@/components/pwa/reminder-sync';
 import { JsonLd } from '@/components/seo/json-ld';
 import { BRAND, titleTemplate } from '@/lib/brand';
 import { env } from '@/env';
 import { getCurrentUser } from '@/server/auth/session';
 import { getUnreadNotificationCount } from '@/server/services/notifications';
+import { pushPublicKey } from '@/server/services/push';
 
 import './globals.css';
 
@@ -87,6 +89,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className={`${inter.variable} ${display.variable}`}>
+        {user ? <ReminderSync userId={user.id} publicKey={pushPublicKey()} /> : null}
         <JsonLd
           data={[
             {

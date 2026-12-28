@@ -40,6 +40,11 @@ export default function PrivacyPage() {
           <strong className="text-text">Your internet address</strong> — kept for up to two days
           to stop repeated sign-in, sign-up and search attempts.
         </li>
+        <li>
+          <strong className="text-text">Reminders</strong> — if you turn them on, the address your
+          browser gives us for sending notifications to that device. Turning reminders off or
+          signing out removes it.
+        </li>
       </ul>
 
       <h2>What we do not do</h2>
@@ -75,14 +80,17 @@ export default function PrivacyPage() {
         {clerk
           ? ' Clerk handles signing in: it gets your email address, password, internet address and device details, but nothing you log or write.'
           : null}{' '}
-        These companies may process information outside Canada.
+        If you turn on reminders, your browser&apos;s own notification service (run by Apple,
+        Google, Mozilla or Microsoft) delivers them. The message is encrypted, so it can see that a
+        message was sent to your device, but not what it says. These companies may process
+        information outside Canada.
       </p>
 
       <h2>Deleting your account</h2>
       <p>
         You can delete your account from account settings. This straight away erases your profile,
         email, diary, ratings, reviews, lists, comments, club messages, pictures, follows and
-        notifications, and ends every session. Clubs you own pass to another member, or close if
+        notifications, and ends every session and reminder. Clubs you own pass to another member, or close if
         nobody is left.{clerk ? ' Your sign-in account at Clerk is deleted too.' : null}
       </p>
       <p>

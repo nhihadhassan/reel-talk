@@ -11,9 +11,9 @@ import { isClerkSignIn } from '@/server/auth/clerk';
 import { sendEmailLink, type EmailLinkResult } from '@/server/auth/email-link';
 import { readEmailToken } from '@/server/auth/email-token';
 import { hashPassword, verifyPassword } from '@/server/auth/password';
-import { createSession, getCurrentUser, requireUser } from '@/server/auth/session';
+import { createSession, destroyAllSessions, getCurrentUser, requireUser } from '@/server/auth/session';
 import { db } from '@/server/db';
-import { sessions, users, type User } from '@/server/db/schema';
+import { users, type User } from '@/server/db/schema';
 import { accountChangedEmail } from '@/server/email/templates';
 import { mailTransport } from '@/server/email/transport';
 import {
@@ -156,7 +156,7 @@ export async function changePasswordAction(input: unknown): Promise<ActionResult
         .set({ passwordHash, updatedAt: new Date() })
         .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)))
         .returning({ id: users.id });
-      if (rows.length) await tx.delete(sessions).where(eq(sessions.userId, user.id));
+      if (rows.length) await destroyAllSessions(user.id, tx);
       return rows.length > 0;
     });
     if (!changed) throw new ConflictError('Your password was just changed somewhere else.');

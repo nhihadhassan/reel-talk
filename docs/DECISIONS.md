@@ -95,6 +95,11 @@ screening rating spreads are gated by server responses. This contract still
 has an aggregate exception in `getClubStats().averageRating`, tracked in
 [STATUS](STATUS.md); do not infer complete coverage from a hidden UI control.
 
+**Phone reminders are sent at most once.** A row is claimed before sending, so a
+failed delivery is not retried: a missed buzz is better than two, and the same news
+is in the app. Devices belong to a sign-in, so signing out stops them, but a sign-in
+that only expired does not, because those members need reminders most.
+
 **Ranked votes are counted in points, not knock-out rounds.** In a club of five,
 most people put their own pick first, so an instant run-off starts level and is
 mostly decided by its tie rule. Points use everyone's second and third choices
@@ -449,6 +454,7 @@ of leaning on `VERCEL_PROJECT_PRODUCTION_URL`, which only exists inside Vercel.
 | 8 Sep 2026 | Movie night: RSVP retired once the night has passed, poster card on the club home, editable after booking, invite link (`0014`) and Google Calendar link |
 | 27 Dec 2026 | Next.js 15.5.31 → 16.5.3 — the React bundled with 15 sometimes redrew a page on load, and left the screen unchanged after a save and refresh |
 | 28 Dec 2026 | Ranked voting and one veto each, chosen per round; migration `0020` |
+| Pending | Reminders on phones; migration `0021` |
 
 ---
 

@@ -188,6 +188,12 @@ replies, club invitations, members joining, nominations opening, voting opening
 and closing, winner selected, screening scheduled and completed, and discussion
 replies. Deduped, mute-aware, and deliberately restrained about club noise.
 
+Members can also turn on reminders for a phone or computer in Settings →
+Reminders. Movie nights (planned, moved, cancelled, coming up), picks and voting
+(opened, last call for whoever still owes one) and the winner reach the device.
+Each kind can be switched off for devices or email. iPhones need Reel Talk on the
+Home Screen first. Signing out stops them on that device.
+
 ## Moderation and admin
 
 Report queue with categories and status workflow, user search with suspension
@@ -223,9 +229,9 @@ contrast in both themes.
 
 - Multi-option availability polls, member responses and confirmation into a night
 - Private watchlist notes and region-aware provider availability
-- Reminder preferences and daily reminder dispatch
+- Reminder preferences, reminders on phones, and two reminder runs a day
 - Install metadata, production service worker and an offline fallback page;
-  this is not a complete offline data-editing system and push is not implemented
+  this is not a complete offline data-editing system
 
 ## History, taste and sharing
 

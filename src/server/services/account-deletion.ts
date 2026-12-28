@@ -35,6 +35,7 @@ import {
   ownershipCopies,
   personFollows,
   profilePins,
+  pushSubscriptions,
   recommendationFeedback,
   reviewLikes,
   savedLists,
@@ -271,6 +272,7 @@ async function eraseFilmsAndLists(tx: DbOrTx, userId: string): Promise<void> {
 }
 
 async function erasePeopleAndMessages(tx: DbOrTx, userId: string): Promise<void> {
+  await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
   await tx.delete(sessions).where(eq(sessions.userId, userId));
   await tx.delete(follows).where(or(eq(follows.followerId, userId), eq(follows.followingId, userId)));
   await tx.delete(blocks).where(or(eq(blocks.blockerId, userId), eq(blocks.blockedId, userId)));

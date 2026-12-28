@@ -35,3 +35,41 @@ self.addEventListener('fetch', (event) => {
     );
   }
 });
+
+// Browsers require every push to show something, so there is always a message.
+self.addEventListener('push', (event) => {
+  let message = {};
+  try {
+    message = event.data.json();
+  } catch {
+    // Keep the defaults below.
+  }
+  event.waitUntil(
+    self.registration.showNotification(message.title || 'Reel Talk', {
+      body: message.body || 'Something is new in your club.',
+      icon: '/api/pwa-icon/192?v=3',
+      tag: message.tag,
+      renotify: Boolean(message.tag),
+      data: { url: message.url },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  let target = new URL('/notifications', self.location.origin);
+  try {
+    const wanted = new URL(event.notification.data.url, self.location.origin);
+    if (wanted.origin === self.location.origin) target = wanted;
+  } catch {
+    // Keep the notifications page.
+  }
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window' }).then(async (windows) => {
+      const open = windows[0];
+      if (!open) return self.clients.openWindow(target.href);
+      await open.focus();
+      return open.navigate(target.href);
+    }),
+  );
+});

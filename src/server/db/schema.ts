@@ -233,6 +233,10 @@ export const users = nitrate.table(
     emailMovieNightReminders: boolean('email_movie_night_reminders').notNull().default(true),
     emailPicksAndVoting: boolean('email_picks_and_voting').notNull().default(true),
     emailWinnerSelected: boolean('email_winner_selected').notNull().default(true),
+    /** Which reminders reach phones. Nothing is sent until a device is registered. */
+    pushMovieNights: boolean('push_movie_nights').notNull().default(true),
+    pushPicksAndVoting: boolean('push_picks_and_voting').notNull().default(true),
+    pushWinnerSelected: boolean('push_winner_selected').notNull().default(true),
     tasteCircleFeedEnabled: boolean('taste_circle_feed_enabled').notNull().default(false),
     tasteHighlights: text('taste_highlights').array().notNull().default(sql`ARRAY[]::text[]`),
 
@@ -281,6 +285,33 @@ export const sessions = nitrate.table(
 /* -------------------------------------------------------------------------- */
 /* Movie catalogue                                                            */
 /* -------------------------------------------------------------------------- */
+
+/**
+ * Devices that asked for reminders. Tied to the sign-in that registered them,
+ * so signing out stops them. A sign-in that merely ran out lets go first (see
+ * `pruneExpiredSessions`), because reminders matter most to people who have
+ * not opened the app for a while.
+ */
+export const pushSubscriptions = nitrate.table(
+  'push_subscriptions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    sessionId: uuid('session_id').references(() => sessions.id, { onDelete: 'cascade' }),
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('push_subscriptions_endpoint_key').on(t.endpoint),
+    index('push_subscriptions_user_idx').on(t.userId),
+    index('push_subscriptions_session_idx').on(t.sessionId),
+  ],
+);
 
 export const movies = nitrate.table(
   'movies',
@@ -875,12 +906,15 @@ export const notifications = nitrate.table(
     dedupeKey: text('dedupe_key'),
     groupKey: text('group_key'),
     groupCount: integer('group_count').notNull().default(1),
+    /** Waiting to go to the member's phones. Cleared when a sender takes it. */
+    pushQueuedAt: timestamp('push_queued_at', { withTimezone: true }),
     readAt: timestamp('read_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index('notifications_user_idx').on(t.userId, t.createdAt),
     index('notifications_unread_idx').on(t.userId, t.readAt),
+    index('notifications_push_queue_idx').on(t.pushQueuedAt).where(sql`${t.pushQueuedAt} is not null`),
     uniqueIndex('notifications_dedupe_key').on(t.userId, t.dedupeKey),
     index('notifications_group_idx').on(t.userId, t.groupKey, t.createdAt),
     uniqueIndex('notifications_active_group_key').on(t.userId, t.groupKey).where(sql`${t.groupKey} is not null`),

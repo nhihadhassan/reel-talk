@@ -20,7 +20,7 @@ import {
   requireUser,
 } from '@/server/auth/session';
 import { db } from '@/server/db';
-import { sessions, users } from '@/server/db/schema';
+import { users } from '@/server/db/schema';
 import { sendEmailLink } from '@/server/auth/email-link';
 import { passwordResetEmail } from '@/server/email/templates';
 import { mailTransport } from '@/server/email/transport';
@@ -238,7 +238,7 @@ export async function resetPasswordAction(input: unknown): Promise<ActionResult<
           ),
         )
         .returning({ id: users.id });
-      if (rows.length) await tx.delete(sessions).where(eq(sessions.userId, user.id));
+      if (rows.length) await destroyAllSessions(user.id, tx);
       return rows.length > 0;
     });
     if (!changed) throw expired();
