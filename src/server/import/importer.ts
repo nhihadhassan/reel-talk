@@ -319,9 +319,11 @@ export async function runImport(
         sql`${importRows.kind} <> 'list_item'`,
       ),
     )
-    // The current rating before older ones, and the watchlist once we know what was watched.
+    // The first rating in becomes the film's current one, so a rating file comes
+    // first and then the newest viewing. The watchlist waits for what was watched.
     .orderBy(
       sql`case ${importRows.kind} when 'rating' then 0 when 'watched' then 1 when 'watchlist' then 3 else 2 end`,
+      sql`${importRows.payload}->>'watchedDate' desc nulls last`,
       importRows.id,
     )
     .limit(limit);

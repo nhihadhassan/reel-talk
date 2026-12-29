@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   pruneRateLimits: vi.fn(),
   pruneCatalogue: vi.fn(),
   refreshOldFilms: vi.fn(),
+  fillLibraryDetails: vi.fn(),
   dispatchDeadlineReminders: vi.fn(),
   flushPushQueue: vi.fn(),
   pruneDevices: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock('@/server/movies/cleanup', () => ({
 vi.mock('@/server/movies/refresh', () => ({
   FILM_REFRESH: { budgetMs: 30_000 },
   refreshOldFilms: mocks.refreshOldFilms,
+  fillLibraryDetails: mocks.fillLibraryDetails,
 }));
 vi.mock('@/server/services/clubs', () => ({
   openDueWeeklyRounds: mocks.openDueWeeklyRounds,
@@ -135,10 +137,14 @@ describe('weekly picks cron', () => {
     expect((await eveningReminders(new Request(url))).status).toBe(401);
     expect(mocks.flushPushQueue).not.toHaveBeenCalled();
 
+    // Film details are a bonus: reminders have gone out whatever happens to them.
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.fillLibraryDetails.mockRejectedValue(new Error('timeout'));
     const response = await eveningReminders(
       new Request(url, { headers: { authorization: 'Bearer test-secret' } }),
     );
-    await expect(response.json()).resolves.toMatchObject({ ok: true, deadlines: 4, push: { sent: 5 } });
+    await expect(response.json()).resolves.toMatchObject({ ok: true, deadlines: 4, push: { sent: 5 }, details: null });
+    log.mockRestore();
     expect(mocks.openDueWeeklyRounds).not.toHaveBeenCalled();
     expect(mocks.pruneCatalogue).not.toHaveBeenCalled();
   });

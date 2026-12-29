@@ -371,8 +371,29 @@ export async function ensureMovieDetails(
   return { movie, detail, degraded };
 }
 
+/**
+ * What statistics need from a film's credits. Credits take most of the space
+ * in the catalogue, so films nobody has opened keep only these.
+ */
+const BRIEF_CAST = 8;
+const BRIEF_JOBS = new Set(['Director', 'Screenplay', 'Writer', 'Director of Photography', 'Original Music Composer']);
+
+function briefCredits(all: ProviderMovieDetail['credits']) {
+  const cast = all.filter((c) => c.kind === 'cast').sort((a, b) => a.order - b.order);
+  return [
+    ...cast.slice(0, BRIEF_CAST),
+    ...all.filter((c) => c.kind === 'crew' && c.job && BRIEF_JOBS.has(c.job)),
+  ];
+}
+
+/** Stale enough that a member's first visit to the film fetches all of it. */
+const staleDetails = () => new Date(Date.now() - DETAIL_TTL_MS);
+
 /** Writes one film's full record: its own fields, genres and credits. */
-async function saveDetails(detail: ProviderMovieDetail, seenAt = new Date()): Promise<Movie> {
+async function saveDetails(
+  detail: ProviderMovieDetail,
+  { seenAt = new Date(), fetchedAt = new Date() }: { seenAt?: Date; fetchedAt?: Date } = {},
+): Promise<Movie> {
   return db.transaction(async (tx) => {
     const saved = await upsertMovieFromSummary(detail, tx);
 
@@ -380,7 +401,7 @@ async function saveDetails(detail: ProviderMovieDetail, seenAt = new Date()): Pr
       .update(movies)
       .set({
         ...detailValues(detail),
-        detailsFetchedAt: new Date(),
+        detailsFetchedAt: fetchedAt,
         updatedAt: seenAt,
       })
       .where(eq(movies.id, saved.id));
@@ -461,25 +482,54 @@ export async function replaceStoredFilm(
   movie: Movie,
   detail: ProviderMovieDetail | null,
 ): Promise<void> {
-  if (detail && (await hasStoredCredits(movie.id))) {
-    await saveDetails(detail, movie.updatedAt);
-    return;
+  if (detail) {
+    const [{ cast, any }] = await db
+      .select({
+        cast: sql<number>`count(*) filter (where ${credits.kind} = 'cast')::int`,
+        any: sql<number>`count(*)::int`,
+      })
+      .from(credits)
+      .where(eq(credits.movieId, movie.id));
+    if (cast > BRIEF_CAST) {
+      await saveDetails(detail, { seenAt: movie.updatedAt });
+      return;
+    }
+    if (any) {
+      await saveBriefDetails(movie, detail);
+      return;
+    }
   }
 
-  // Credits take most of the space, so a film nobody has opened still does
-  // without. Dating it as stale makes a member's first visit fetch them.
-  const staleAlready = new Date(Date.now() - DETAIL_TTL_MS);
+  // A film nobody has opened, and nobody's statistics need, does without credits.
   await db.transaction(async (tx) => {
     if (detail) await upsertMovieFromSummary(detail, tx);
     await tx
       .update(movies)
       .set({
         ...(detail ? detailValues(detail) : {}),
-        detailsFetchedAt: staleAlready,
+        detailsFetchedAt: staleDetails(),
         updatedAt: movie.updatedAt,
       })
       .where(eq(movies.id, movie.id));
   });
+}
+
+/** Matches films in a member's library that statistics cannot describe yet. */
+export function needsBriefDetails() {
+  return sql`(not exists (select 1 from ${credits} where ${credits.movieId} = ${movies.id})
+    and (${movies.detailsFetchedAt} is null
+      or ${movies.detailsFetchedAt} <= ${staleDetails().toISOString()}::timestamptz))`;
+}
+
+/** Stores what statistics need. A film with nothing to add is left alone for a month. */
+export async function saveBriefDetails(movie: Movie, detail: ProviderMovieDetail | null): Promise<void> {
+  const kept = detail ? briefCredits(detail.credits) : [];
+  const fetchedAt = kept.length ? staleDetails() : new Date();
+  if (detail) {
+    await saveDetails({ ...detail, credits: kept }, { seenAt: movie.updatedAt, fetchedAt });
+  } else {
+    await db.update(movies).set({ detailsFetchedAt: fetchedAt }).where(eq(movies.id, movie.id));
+  }
 }
 
 function dedupeBy<T>(items: T[], key: (item: T) => string): T[] {

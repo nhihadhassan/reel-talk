@@ -252,7 +252,12 @@ contrast in both themes.
 
 ## History, taste and sharing
 
-- Personal statistics, yearly recaps and club Yearbooks
+- Personal statistics for all time, a year or a month: films, viewings, hours,
+  ratings, time charts, genres, decades, languages, lengths, places, the people
+  who made the films, records, and ratings against the community average. Other
+  people's numbers count only the entries they may see. All time includes films
+  without a date. A film counts once in every ranking, however often watched
+- Yearly recaps and club Yearbooks
 - Confidence-aware taste comparison based on shared ratings
 - Revocable snapshot sharing with stored privacy boundaries and generated cards
 - Settings for managing shared snapshots

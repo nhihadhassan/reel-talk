@@ -24,7 +24,6 @@ function sanitizeRecap(recap: Awaited<ReturnType<typeof getPersonalRecap>>) {
     stats: {
       ...recap.stats,
       latestViewings: recap.stats.latestViewings.map(publicPoster),
-      opinionOutliers: recap.stats.opinionOutliers.map(publicPoster),
     },
   };
 }

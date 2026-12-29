@@ -33,9 +33,9 @@ measured checks and unresolved defects belong in [STATUS](STATUS.md).
 
 ## Later
 
-Advanced ownership/viewing-context statistics, two-way external calendar sync,
+Ownership statistics, two-way external calendar sync,
 a close-friends privacy tier, and richer Tonight inputs need their own product
-and data design. IMDb import, smart lists, folders and unreliable provider or
+and data design. Smart lists, folders and unreliable provider or
 country statistics remain deferred. Native apps, DMs, gamification, monetization
 and speculative release notifications are outside the current scope.
 

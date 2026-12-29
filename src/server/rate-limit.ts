@@ -37,6 +37,8 @@ export const LIMITS = {
   club_open_join: { limit: 10, windowSeconds: 24 * 60 * 60 },
   mention: { limit: 40, windowSeconds: 60 * 60 },
   import: { limit: 5, windowSeconds: 60 * 60 },
+  // Twelve films a time, so enough for a library of several thousand.
+  film_details: { limit: 400, windowSeconds: 60 * 60 },
   upload: { limit: 30, windowSeconds: 60 * 60 },
   push_device: { limit: 30, windowSeconds: 60 * 60 },
   push_test: { limit: 10, windowSeconds: 60 * 60 },
