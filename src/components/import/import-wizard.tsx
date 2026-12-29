@@ -9,6 +9,15 @@ import { Button } from '@/components/ui/button';
 import { UploadIcon } from '@/components/ui/icons';
 import { FormError } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
+import {
+  IMPORT_SOURCES,
+  ImportFileError,
+  openFiles,
+  readExport,
+  type ImportFile,
+  type ImportReading,
+  type ListMeaning,
+} from '@/lib/import';
 import { posterUrl } from '@/lib/images';
 import { VISIBILITY_HINTS, VISIBILITY_LABELS, type Visibility } from '@/lib/types';
 import { cn, pluralize } from '@/lib/utils';
@@ -41,6 +50,20 @@ type Batch = {
   rows: Row[];
 };
 
+/** A server action takes 4 MB, and the rows travel in one. */
+const MAX_UPLOAD = 3_800_000;
+
+const HOW_TO_EXPORT: [string, string][] = [
+  ['Letterboxd', 'Settings → Data → Export your data. Choose the zip.'],
+  ['IMDb', 'Open Your ratings, then your watchlist, and choose Export on each. Choose the CSV files.'],
+  ['Trakt', 'Settings → Data → Export now. Choose the zip.'],
+  ['Simkl', 'Apps → Export. Choose the zip or the CSV.'],
+  [
+    'TV Time',
+    'TV Time has closed, so this needs the export you saved. If its zip asks for a password, unzip it first and choose the files inside.',
+  ],
+];
+
 /**
  * Upload → parse → match → preview → resolve → confirm → import → summary.
  *
@@ -68,6 +91,9 @@ export function ImportWizard({
   const [summary, setSummary] = useState<Record<string, number> | null>(
     initialBatch?.status === 'completed' ? initialBatch.totals : null,
   );
+  const [reading, setReading] = useState<ImportReading | null>(null);
+  const [asking, setAsking] = useState<{ files: ImportFile[]; lists: string[] } | null>(null);
+  const [opening, setOpening] = useState(false);
   const [picked, setPicked] = useState<Visibility | null>(null);
   const visibility = picked ?? batch?.visibility ?? defaultVisibility;
   const [pending, startTransition] = useTransition();
@@ -148,26 +174,46 @@ export function ImportWizard({
     };
   }, [batchId, isMatching, router]);
 
-  async function upload(fileList: FileList) {
+  /** The files are read here, so only the films in them are ever sent. */
+  async function upload(chosen: File[]) {
     setError(null);
-    const files = await Promise.all(
-      Array.from(fileList)
-        .filter((file) => file.name.toLowerCase().endsWith('.csv'))
-        .slice(0, 12)
-        .map(async (file) => ({ name: file.name, text: await file.text() })),
-    );
+    setAsking(null);
+    setOpening(true);
+    try {
+      const files = await openFiles(chosen);
+      const found = readExport(files);
+      if (found.unnamedLists.length) setAsking({ files, lists: found.unnamedLists });
+      else send(found, files);
+    } catch (cause) {
+      setError(cause instanceof ImportFileError ? cause.message : 'Those files could not be read. Try again.');
+    } finally {
+      setOpening(false);
+    }
+  }
 
-    if (!files.length) {
-      setError('Those files are not CSVs. Upload the files from your Letterboxd export zip.');
+  function answer(meaning: ListMeaning) {
+    if (!asking) return;
+    send(readExport(asking.files, meaning), asking.files);
+  }
+
+  function send(found: ImportReading, files: ImportFile[]) {
+    const input = {
+      source: found.source,
+      fileNames: files.slice(0, 500).map((file) => file.name.slice(-300)),
+      rows: found.rows,
+    };
+    if (new Blob([JSON.stringify(input)]).size > MAX_UPLOAD) {
+      setError('That export is unusually large. Import a few of its files at a time.');
       return;
     }
-
     startTransition(async () => {
-      const result = await startImportAction({ files });
+      const result = await startImportAction(input);
       if (!result.ok) {
         setError(result.error);
         return;
       }
+      setAsking(null);
+      setReading(found);
       setBatch({ id: result.data.batchId, status: 'matching', counts: {}, totals: {}, visibility: null, rows: [] });
       setRemaining(result.data.staged);
       setTotal(result.data.staged);
@@ -199,7 +245,7 @@ export function ImportWizard({
           <Button asChild variant="primary">
             <Link href={returnTo ?? '/'}>{returnTo ? 'Continue setup' : 'Go to your feed'}</Link>
           </Button>
-          <Button variant="outline" onClick={() => { setSummary(null); setBatch(null); setPicked(null); }}>
+          <Button variant="outline" onClick={() => { setSummary(null); setBatch(null); setPicked(null); setReading(null); }}>
             Import more
           </Button>
         </div>
@@ -211,46 +257,78 @@ export function ImportWizard({
     return (
       <div className="max-w-xl space-y-6">
         <div>
-          <h2 className="text-2xl">Import from Letterboxd</h2>
+          <h2 className="text-2xl">Bring your film history</h2>
           <p className="mt-1.5 text-sm leading-relaxed text-muted">
-            Export your data from Letterboxd (Settings → Data → Export), unzip it, and upload the
-            CSVs here. We read <code className="text-xs">diary</code>,{' '}
-            <code className="text-xs">reviews</code>, <code className="text-xs">ratings</code>,{' '}
-            <code className="text-xs">watched</code>, <code className="text-xs">watchlist</code> and
-            any lists.
+            Choose the export you downloaded from Letterboxd, IMDb, Trakt, Simkl or TV Time. We work
+            out which one it is. Only films come across, not series.
           </p>
         </div>
 
         <FormError>{error}</FormError>
 
+        {asking ? (
+          <section className="rounded-lg border border-line bg-surface/50 p-4">
+            <h3 className="font-medium">
+              {asking.lists.length === 1 ? 'Is this your IMDb watchlist?' : 'Are these your IMDb watchlist?'}
+            </h3>
+            <p className="mt-1 text-sm text-muted">
+              IMDb does not say which list is which:{' '}
+              <span className="break-words">{asking.lists.slice(0, 5).join(', ')}</span>
+              {asking.lists.length > 5 ? ` and ${asking.lists.length - 5} more` : ''}.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="primary" disabled={pending} onClick={() => answer('watchlist')}>
+                Yes, my watchlist
+              </Button>
+              <Button variant="outline" disabled={pending} onClick={() => answer('list')}>
+                No, keep as {asking.lists.length === 1 ? 'a list' : 'lists'}
+              </Button>
+            </div>
+          </section>
+        ) : null}
+
         <button
           type="button"
+          disabled={opening || pending}
           onClick={() => fileRef.current?.click()}
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => {
             event.preventDefault();
-            if (event.dataTransfer.files.length) void upload(event.dataTransfer.files);
+            if (event.dataTransfer.files.length && !opening && !pending) void upload([...event.dataTransfer.files]);
           }}
           className="flex w-full flex-col items-center gap-2 rounded-lg border border-dashed border-line px-6 py-12 text-center transition-colors hover:border-ember/40"
         >
           <UploadIcon className="h-6 w-6 text-dim" />
-          <span className="font-medium">{pending ? 'Reading files…' : 'Choose CSV files'}</span>
-          <span className="text-xs text-dim">or drop the whole unzipped folder&apos;s CSVs here</span>
+          <span className="font-medium">{opening || pending ? 'Reading files…' : 'Choose your export'}</span>
+          <span className="text-xs text-dim">A zip, or the CSV or JSON files inside it</span>
         </button>
 
         <input
           ref={fileRef}
           type="file"
-          accept=".csv,text/csv"
+          accept=".zip,.csv,.json,application/zip,text/csv,application/json"
           multiple
           className="hidden"
           onChange={(event) => {
-            if (event.target.files?.length) void upload(event.target.files);
+            if (event.target.files?.length) void upload([...event.target.files]);
             event.target.value = '';
           }}
         />
 
+        <section>
+          <h3 className="eyebrow mb-3">Where to find your export</h3>
+          <dl className="space-y-2.5 text-sm">
+            {HOW_TO_EXPORT.map(([service, steps]) => (
+              <div key={service} className="sm:flex sm:gap-3">
+                <dt className="shrink-0 font-medium sm:w-24">{service}</dt>
+                <dd className="text-muted">{steps}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
         <ul className="space-y-1.5 text-xs text-dim">
+          <li>· Your files are read on this device. Only the films in them are sent.</li>
           <li>· Re-running the same import will not duplicate anything.</li>
           <li>· Rewatches keep their own date, rating and review.</li>
           <li>· Anything we cannot match is kept for you to resolve, never dropped.</li>
@@ -306,9 +384,22 @@ export function ImportWizard({
         <h2 className="text-2xl">Review before importing</h2>
         <p className="mt-1.5 text-sm text-muted">
           {pluralize(matched.length, 'row')} matched confidently.
-          {ambiguous.length ? ` ${ambiguous.length} need a quick check.` : ''}
+          {ambiguous.length ? ` ${ambiguous.length} ${ambiguous.length === 1 ? 'needs' : 'need'} a quick check.` : ''}
           {unmatched.length ? ` ${unmatched.length} could not be found.` : ''}
         </p>
+        {reading?.leftOut ? (
+          <p className="mt-1.5 text-sm text-muted">
+            We left out {pluralize(reading.leftOut, 'series or episode entry', 'series or episode entries')} from{' '}
+            {IMPORT_SOURCES[reading.source]}. Reel Talk is for films.
+          </p>
+        ) : null}
+        {reading?.undated ? (
+          <p className="mt-1.5 text-sm text-muted">
+            {pluralize(reading.undated, 'film')} shared a date with many others, as happens when a back
+            catalogue is marked all at once. Those dates stay out of your diary, and the films still
+            count as watched.
+          </p>
+        ) : null}
       </div>
 
       <FormError>{error}</FormError>
@@ -453,7 +544,7 @@ function ResolveRow({ row, onResolved }: { row: Row; onResolved: () => void }) {
                   onClick={() => choose(candidate.providerId)}
                   className={cn(
                     'flex items-center gap-2 rounded-md border px-2 py-1.5 text-left text-xs transition-colors',
-                    row.matched?.title === candidate.title
+                    row.matched?.title === candidate.title && row.matched.year === candidate.year
                       ? 'border-ember/40 bg-ember/10'
                       : 'border-line hover:border-line-strong',
                   )}

@@ -7,12 +7,12 @@ import { Container } from '@/components/ui/primitives';
 import { BRAND } from '@/lib/brand';
 import { internalPath, loginHref, signupHref } from '@/lib/links';
 import { getCurrentUser } from '@/server/auth/session';
-import { batchVisibility, getBatch, getLatestBatch } from '@/server/import/letterboxd';
+import { batchVisibility, getBatch, getLatestBatch } from '@/server/import/importer';
 
 export const metadata: Metadata = {
-  title: 'Import your Letterboxd history',
+  title: 'Import your film history',
   description:
-    'Bring over your films, diary entries, ratings, reviews, watchlist and lists. Your history arrives intact, matched against the film database, with nothing overwritten.',
+    'Bring your films, ratings, diary and watchlist from Letterboxd, IMDb, Trakt, Simkl or TV Time, matched against the film database, with nothing overwritten.',
   alternates: { canonical: '/import' },
 };
 export const dynamic = 'force-dynamic';
@@ -87,17 +87,17 @@ export default async function ImportPage({
 }
 
 const WHAT_TRANSFERS: [string, string][] = [
-  ['Films', 'Everything you have marked as watched, matched against the film database.'],
-  ['Diary entries', 'With the dates you actually watched them, rewatches included.'],
-  ['Ratings', 'Half-stars intact — a 3½ stays a 3½.'],
-  ['Reviews', 'Your writing, attached to the right entry.'],
+  ['Films', 'Everything you have marked as watched. Series and episodes stay behind.'],
+  ['Diary entries', 'With the dates you watched them, rewatches included, where the service kept them.'],
+  ['Ratings', 'Half-stars intact. A 7 out of 10 becomes 3½.'],
+  ['Reviews', 'From Letterboxd, attached to the right entry.'],
   ['Watchlist', 'What you still mean to get to.'],
-  ['Lists', 'Titles, descriptions and order preserved.'],
+  ['Lists', 'From Letterboxd and IMDb, in the same order.'],
 ];
 
 const STEPS: [string, string][] = [
-  ['Export from Letterboxd', 'Settings → Data → Export your data. Letterboxd emails you a .zip.'],
-  ['Drop the file here', 'We read the CSVs inside it. Nothing is sent anywhere else.'],
+  ['Download your export', 'Each service has one in its settings. We show you where to look.'],
+  ['Drop the file here', 'It is read on your device, and only the films in it are sent to us.'],
   [
     'Check the matches',
     'Anything ambiguous is shown to you with the candidates, so a remake never gets logged as the original.',
@@ -111,13 +111,13 @@ const STEPS: [string, string][] = [
 function ImportPitch() {
   return (
     <Container size="narrow" className="py-14 pb-24 sm:py-20">
-      <p className="eyebrow">Coming from Letterboxd?</p>
+      <p className="eyebrow">Coming from somewhere else?</p>
       <h1 className="mt-3 text-balance text-4xl leading-[1.05] sm:text-5xl">
-        Import your Letterboxd history
+        Import your film history
       </h1>
       <p className="mt-4 max-w-xl text-[1.0625rem] leading-relaxed text-muted">
-        Bring over your films, diary entries, ratings, reviews, watchlist and lists. Years of
-        watching should not be the thing standing between you and somewhere better to keep it.
+        Bring your films, ratings, diary and watchlist from Letterboxd, IMDb, Trakt, Simkl or TV
+        Time. Years of watching should not be the thing standing between you and somewhere better to keep it.
       </p>
 
       <div className="mt-8 flex flex-wrap gap-2.5">

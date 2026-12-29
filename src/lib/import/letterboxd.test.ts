@@ -96,7 +96,7 @@ describe('stageFiles', () => {
     };
     const first = stageFiles([file]);
     const second = stageFiles([file]);
-    expect(first[0].dedupeKey).toBe(second[0].dedupeKey);
+    expect(first[0].key).toBe(second[0].key);
   });
 
   it('keeps rows with no year rather than dropping them', () => {

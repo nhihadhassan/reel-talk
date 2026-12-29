@@ -89,7 +89,7 @@ function SiteFooter() {
             <ul className="text-muted md:pointer-fine:space-y-1.5">
               <FooterLink href="/explore">Explore</FooterLink>
               <FooterLink href="/clubs">Movie Clubs</FooterLink>
-              <FooterLink href="/import">Import from Letterboxd</FooterLink>
+              <FooterLink href="/import">Import your history</FooterLink>
             </ul>
           </div>
           <div className="space-y-2">

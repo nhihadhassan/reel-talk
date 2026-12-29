@@ -115,7 +115,7 @@ export default async function AdminOverviewPage() {
       <section>
         <h2 className="text-xl">Imports</h2>
         <p className="mt-1 text-sm text-muted">
-          {importSegment?.imported ?? 0} members have imported a Letterboxd history;{' '}
+          {importSegment?.imported ?? 0} members have imported a film history;{' '}
           {importSegment?.not_imported ?? 0} have not.
         </p>
       </section>

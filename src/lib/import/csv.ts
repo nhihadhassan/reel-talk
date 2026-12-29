@@ -1,5 +1,3 @@
-import 'server-only';
-
 /**
  * A small, dependency-free RFC 4180 CSV reader.
  *
@@ -60,8 +58,9 @@ export function parseCsv(text: string): string[][] {
 
 export type CsvTable = { headers: string[]; rows: Record<string, string>[] };
 
-export function toTable(text: string): CsvTable {
-  const raw = parseCsv(text);
+export const toTable = (text: string): CsvTable => tableFrom(parseCsv(text));
+
+export function tableFrom(raw: string[][]): CsvTable {
   if (!raw.length) return { headers: [], rows: [] };
 
   const headers = raw[0].map((h) => h.trim());

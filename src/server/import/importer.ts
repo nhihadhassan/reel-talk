@@ -2,168 +2,32 @@ import 'server-only';
 
 import { createHash } from 'node:crypto';
 
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like, sql } from 'drizzle-orm';
 
 import { db } from '@/server/db';
 import {
   importBatches,
+  diaryEntries,
   importRows,
+  lists,
   movies,
+  userMovieState,
   users,
   type ImportBatch,
-  type ImportRow,
 } from '@/server/db/schema';
 import { NotFoundError, PermissionError, ValidationError } from '@/server/errors';
+import { IMPORT_SOURCES, type ImportRowInput, type ImportSource } from '@/lib/import/types';
 import type { Visibility } from '@/lib/types';
 import { ensureMovieByProviderId } from '@/server/movies/catalog';
 import { withProvider } from '@/server/movies/provider';
 import { logFilm, updateFilmState } from '@/server/services/films';
 import { addListItem, createList } from '@/server/services/lists';
 
-import { pick, toTable } from './csv';
-
-export type ParsedFile = { name: string; text: string };
-
-type StagedRow = {
-  kind: ImportRow['kind'];
-  rawTitle: string;
-  rawYear: number | null;
-  rawUri: string | null;
-  payload: Record<string, unknown>;
-  dedupeKey: string;
-};
-
-/** Letterboxd stores ratings as 0.5–5.0; we store 1–10 half-stars. */
-function parseRating(value: string | null): number | null {
-  if (!value) return null;
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed <= 0) return null;
-  return Math.max(1, Math.min(10, Math.round(parsed * 2)));
-}
-
-function parseDate(value: string | null): string | null {
-  if (!value) return null;
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
-  return match ? `${match[1]}-${match[2]}-${match[3]}` : null;
-}
-
-function keyFor(parts: (string | number | null)[]): string {
-  return createHash('sha1').update(parts.map((p) => p ?? '').join('|')).digest('hex').slice(0, 24);
-}
-
-/**
- * Turns a Letterboxd export into staged rows.
- *
- * Filenames are the reliable signal for what each CSV contains; we fall back to
- * inspecting headers so a renamed file still works.
- */
-export function stageFiles(files: ParsedFile[]): StagedRow[] {
-  const staged: StagedRow[] = [];
-
-  for (const file of files) {
-    const name = file.name.toLowerCase();
-    const table = toTable(file.text);
-    if (!table.rows.length) continue;
-
-    const headers = table.headers.map((h) => h.toLowerCase());
-    const isDiary = name.includes('diary') || headers.includes('watched date');
-    const isReviews = name.includes('review') || headers.includes('review');
-    const isWatchlist = name.includes('watchlist');
-    const isRatings = name.includes('ratings') || (headers.includes('rating') && !isDiary);
-    const isList = name.includes('list') && !isWatchlist;
-
-    for (const row of table.rows) {
-      const title = pick(row, 'Name', 'Title', 'Film');
-      if (!title) continue;
-      const yearRaw = pick(row, 'Year');
-      const year = yearRaw ? Number(yearRaw) : null;
-      const uri = pick(row, 'Letterboxd URI', 'URI', 'Uri');
-
-      const base = {
-        rawTitle: title,
-        rawYear: Number.isFinite(year) ? year : null,
-        rawUri: uri,
-      };
-
-      if (isWatchlist) {
-        staged.push({
-          ...base,
-          kind: 'watchlist',
-          payload: {},
-          dedupeKey: keyFor(['watchlist', title, base.rawYear]),
-        });
-        continue;
-      }
-
-      if (isList) {
-        staged.push({
-          ...base,
-          kind: 'list_item',
-          payload: {
-            listName: file.name.replace(/\.csv$/i, ''),
-            position: Number(pick(row, 'Position') ?? 0) || null,
-            note: pick(row, 'Notes', 'Description'),
-          },
-          dedupeKey: keyFor(['list', file.name, title, base.rawYear]),
-        });
-        continue;
-      }
-
-      const watchedDate = parseDate(pick(row, 'Watched Date', 'Date'));
-      const rating = parseRating(pick(row, 'Rating'));
-      const review = pick(row, 'Review');
-      const tags = (pick(row, 'Tags') ?? '')
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean);
-      const rewatch = (pick(row, 'Rewatch') ?? '').toLowerCase() === 'yes';
-      const liked = (pick(row, 'Liked') ?? '').toLowerCase() === 'yes';
-      const containsSpoilers = (pick(row, 'Contains Spoilers') ?? '').toLowerCase() === 'yes';
-
-      if ((isDiary || isReviews) && watchedDate) {
-        staged.push({
-          ...base,
-          kind: review ? 'review' : 'diary',
-          payload: { watchedDate, rating, review, tags, rewatch, liked, containsSpoilers },
-          // Same film + same date is the same viewing, however many files it is in.
-          dedupeKey: keyFor(['diary', title, base.rawYear, watchedDate]),
-        });
-        continue;
-      }
-
-      staged.push({
-        ...base,
-        kind: isRatings || rating !== null ? 'rating' : 'watched',
-        payload: { rating, liked },
-        dedupeKey: keyFor(['watched', title, base.rawYear]),
-      });
-    }
-  }
-
-  // Collapse duplicates across files (diary and reviews overlap heavily).
-  const seen = new Map<string, StagedRow>();
-  for (const row of staged) {
-    const existing = seen.get(row.dedupeKey);
-    if (!existing) {
-      seen.set(row.dedupeKey, row);
-      continue;
-    }
-    // Prefer the richer record when the same viewing appears twice.
-    if (row.kind === 'review' && existing.kind !== 'review') seen.set(row.dedupeKey, row);
-  }
-  return Array.from(seen.values());
-}
-
 export async function createImportBatch(
   userId: string,
-  files: ParsedFile[],
+  { source, fileNames, rows: staged }: { source: ImportSource; fileNames: string[]; rows: ImportRowInput[] },
 ): Promise<{ batch: ImportBatch; staged: number }> {
-  const staged = stageFiles(files);
-  if (!staged.length) {
-    throw new ValidationError(
-      'We could not find any films in those files. Export your data from Letterboxd and upload the CSVs.',
-    );
-  }
+  if (!staged.length) throw new ValidationError('We could not find any films in those files.');
   if (staged.length > 10_000) {
     throw new ValidationError('That export is unusually large. Split it and try again.');
   }
@@ -172,26 +36,26 @@ export async function createImportBatch(
     .insert(importBatches)
     .values({
       userId,
-      fileNames: files.map((f) => f.name),
+      source,
+      fileNames,
       status: 'matching',
       totals: { staged: staged.length },
     })
     .returning();
 
-  await db
-    .insert(importRows)
-    .values(
-      staged.map((row) => ({
-        batchId: batch.id,
-        kind: row.kind,
-        rawTitle: row.rawTitle,
-        rawYear: row.rawYear,
-        rawUri: row.rawUri,
-        payload: row.payload,
-        dedupeKey: row.dedupeKey,
-      })),
-    )
-    .onConflictDoNothing();
+  // One statement can carry 65,534 values, and a row uses up to eleven.
+  for (let start = 0; start < staged.length; start += 2_000) {
+    await db
+      .insert(importRows)
+      .values(
+        staged.slice(start, start + 2_000).map(({ key, ...row }) => ({
+          ...row,
+          batchId: batch.id,
+          dedupeKey: createHash('sha1').update(key).digest('hex').slice(0, 24),
+        })),
+      )
+      .onConflictDoNothing();
+  }
 
   return { batch, staged: staged.length };
 }
@@ -205,23 +69,51 @@ function normalise(value: string): string {
     .trim();
 }
 
-type PendingRow = { id: string; rawTitle: string; rawYear: number | null };
+type PendingRow = {
+  id: string;
+  rawTitle: string;
+  rawYear: number | null;
+  payload: ImportRowInput['payload'];
+};
+
+/** The film an id in the export points at. Services list both, and either can be out of date. */
+async function findById({ tmdbId, imdbId }: ImportRowInput['payload']) {
+  const byTmdb = tmdbId ? await ensureMovieByProviderId(tmdbId).catch(() => null) : null;
+  if (byTmdb || !imdbId) return byTmdb;
+  const { data } = await withProvider((provider) => provider.findByImdbId(imdbId));
+  return data ? ensureMovieByProviderId(data).catch(() => null) : null;
+}
 
 /**
  * Matches one staged row to a canonical film.
  *
- * Exact title+year is treated as confident; a title-only match, or a match with
+ * An id from the export settles it. Without one, exact title+year is treated as confident; a title-only match, or a match with
  * a nearby year, is flagged ambiguous for the user to resolve. Nothing is ever
  * silently dropped — unmatched rows stay in the batch with candidates attached.
  */
 async function matchRow(row: PendingRow): Promise<void> {
   try {
-    const query = row.rawTitle;
-    const { data } = await withProvider((provider) => provider.searchMovies(query, 1));
-    const results = data.results.slice(0, 6);
+    const known = await findById(row.payload);
+    if (known) {
+      await db
+        .update(importRows)
+        .set({ matchedMovieId: known.id, matchStatus: 'matched', matchConfidence: 1 })
+        .where(eq(importRows.id, row.id));
+      return;
+    }
 
-    const target = normalise(row.rawTitle);
-    const exact = results.filter((r) => normalise(r.title) === target);
+    const search = async (query: string) => {
+      const { data } = await withProvider((provider) => provider.searchMovies(query, 1));
+      const found = data.results.slice(0, 6);
+      const target = normalise(query);
+      // A title in another alphabet normalises to nothing, which would match any other.
+      return { results: found, exact: target ? found.filter((r) => normalise(r.title) === target) : [] };
+    };
+    let { results, exact } = await search(row.rawTitle);
+    if (!exact.length && row.payload.altTitle) {
+      const other = await search(row.payload.altTitle);
+      if (other.exact.length || !results.length) ({ results, exact } = other);
+    }
     const withYear = row.rawYear ? exact.filter((r) => r.year === row.rawYear) : [];
     const nearYear = row.rawYear
       ? exact.filter((r) => r.year !== null && Math.abs(r.year - row.rawYear!) <= 1)
@@ -284,7 +176,7 @@ export async function matchBatch(
   if (batch.userId !== userId) throw new PermissionError('That is not your import.');
 
   const pending = await db
-    .select({ id: importRows.id, rawTitle: importRows.rawTitle, rawYear: importRows.rawYear })
+    .select({ id: importRows.id, rawTitle: importRows.rawTitle, rawYear: importRows.rawYear, payload: importRows.payload })
     .from(importRows)
     .where(and(eq(importRows.batchId, batchId), eq(importRows.matchStatus, 'pending')))
     .limit(limit);
@@ -427,6 +319,11 @@ export async function runImport(
         sql`${importRows.kind} <> 'list_item'`,
       ),
     )
+    // The current rating before older ones, and the watchlist once we know what was watched.
+    .orderBy(
+      sql`case ${importRows.kind} when 'rating' then 0 when 'watched' then 1 when 'watchlist' then 3 else 2 end`,
+      importRows.id,
+    )
     .limit(limit);
 
   const summary: ImportSummary = {
@@ -451,21 +348,17 @@ export async function runImport(
     }
 
     try {
-      const payload = row.payload as {
-        watchedDate?: string;
-        rating?: number | null;
-        review?: string | null;
-        tags?: string[];
-        rewatch?: boolean;
-        liked?: boolean;
-        containsSpoilers?: boolean;
-        listName?: string;
-        position?: number | null;
-        note?: string | null;
-      };
+      const payload = row.payload as ImportRowInput['payload'];
+      const [state] = await db
+        .select({ watched: userMovieState.watched, rating: userMovieState.rating })
+        .from(userMovieState)
+        .where(and(eq(userMovieState.userId, userId), eq(userMovieState.movieId, row.matchedMovieId)))
+        .limit(1);
 
       switch (row.kind) {
         case 'watchlist':
+          // Letterboxd takes a film off the watchlist once it is watched. Others leave it there.
+          if (batch.source !== 'letterboxd' && state?.watched) break;
           await updateFilmState(
             userId,
             row.matchedMovieId,
@@ -482,8 +375,9 @@ export async function runImport(
             row.matchedMovieId,
             {
               watched: true,
-              rating: payload.rating ?? undefined,
-              liked: payload.liked ?? undefined,
+              // What the member has already said here wins over the file.
+              rating: state?.rating ? undefined : (payload.rating ?? undefined),
+              liked: payload.liked || undefined,
             },
             { emitActivity: false },
           );
@@ -492,6 +386,13 @@ export async function runImport(
         case 'diary':
         case 'review':
           if (payload.watchedDate) {
+            const entry = await findEntry(userId, row.matchedMovieId, payload.watchedDate);
+            if (entry) {
+              if (payload.review && !entry.reviewText) {
+                await addReview(entry, payload.review, payload.containsSpoilers ?? false, visibility);
+              }
+              break;
+            }
             await logFilm({
               userId,
               movieId: row.matchedMovieId,
@@ -505,7 +406,7 @@ export async function runImport(
               isRewatch: payload.rewatch ?? false,
               source: 'import',
               importBatchId: batchId,
-              externalKey: `letterboxd:${row.dedupeKey}`,
+              externalKey: `${batch.source}:${row.dedupeKey}`,
             });
             summary.diary += 1;
           }
@@ -592,14 +493,30 @@ export async function runImport(
   for (const [listName, items] of listBuckets) {
     try {
       const ordered = [...items].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-      const list = await createList({
-        userId,
-        title: listName,
-        description: 'Imported from Letterboxd.',
-        visibility: 'private',
-        isRanked: ordered.some((i) => i.position !== null),
-        movieIds: [],
-      });
+      const description = `Imported from ${IMPORT_SOURCES[batch.source as ImportSource] ?? 'another service'}.`;
+      // The same list brought in again gains only what is new.
+      const [earlier] = await db
+        .select({ id: lists.id })
+        .from(lists)
+        .where(
+          and(
+            eq(lists.userId, userId),
+            eq(lists.title, listName.trim()),
+            like(lists.description, `${description}%`),
+            isNull(lists.deletedAt),
+          ),
+        )
+        .limit(1);
+      const list =
+        earlier ??
+        (await createList({
+          userId,
+          title: listName,
+          description,
+          visibility: 'private',
+          isRanked: ordered.some((i) => i.position !== null),
+          movieIds: [],
+        }));
       for (const item of ordered) {
         await addListItem(list.id, userId, item.movieId, item.note);
       }
@@ -644,6 +561,41 @@ export async function runImport(
     .where(eq(importBatches.id, batchId));
 
   return { remaining: 0, done: true, summary: running };
+}
+
+/** The diary's own entry for this viewing, from here or from another service. */
+async function findEntry(userId: string, movieId: string, watchedDate: string) {
+  const [entry] = await db
+    .select({ id: diaryEntries.id, reviewText: diaryEntries.reviewText, visibility: diaryEntries.visibility })
+    .from(diaryEntries)
+    .where(
+      and(
+        eq(diaryEntries.userId, userId),
+        eq(diaryEntries.movieId, movieId),
+        eq(diaryEntries.watchedDate, watchedDate),
+        isNull(diaryEntries.deletedAt),
+      ),
+    )
+    .limit(1);
+  return entry ?? null;
+}
+
+const AUDIENCE: Record<Visibility, number> = { private: 0, followers: 1, public: 2 };
+
+/** Adds a review to a viewing that came without one, unless more people would see it than the member chose. */
+async function addReview(
+  entry: NonNullable<Awaited<ReturnType<typeof findEntry>>>,
+  review: string,
+  containsSpoilers: boolean,
+  visibility: Visibility,
+): Promise<void> {
+  if (AUDIENCE[entry.visibility] > AUDIENCE[visibility]) {
+    throw new ValidationError('This viewing is already in your diary, where more people can see it. Its review was not added.');
+  }
+  await db
+    .update(diaryEntries)
+    .set({ reviewText: review, containsSpoilers, updatedAt: new Date() })
+    .where(eq(diaryEntries.id, entry.id));
 }
 
 /** What the member chose in Settings for new diary entries. */

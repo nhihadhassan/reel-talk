@@ -112,6 +112,8 @@ export interface MovieProvider {
   genres(): Promise<ProviderGenre[]>;
   /** Null when the film has no listed availability in that region, or the region is unrecognised. */
   watchProviders(providerId: string, region: string): Promise<WatchAvailability | null>;
+  /** The provider's id for a film IMDb knows as this. Null for series and unknown ids. */
+  findByImdbId(imdbId: string): Promise<string | null>;
   watchRegions(): Promise<{ code: string; name: string }[]>;
   /** Every service with films in a country. */
   watchServices(region: string): Promise<WatchOption[]>;

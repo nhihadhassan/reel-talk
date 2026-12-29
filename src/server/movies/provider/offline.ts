@@ -267,6 +267,15 @@ export class OfflineProvider implements MovieProvider {
     return null;
   }
 
+  async findByImdbId(imdbId: string): Promise<string | null> {
+    const [row] = await db
+      .select({ providerId: movies.providerId })
+      .from(movies)
+      .where(eq(movies.imdbId, imdbId))
+      .limit(1);
+    return row?.providerId ?? null;
+  }
+
   async watchRegions(): Promise<{ code: string; name: string }[]> {
     return [];
   }
