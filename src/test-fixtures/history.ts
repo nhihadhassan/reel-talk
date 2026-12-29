@@ -12,28 +12,13 @@ const films = Array.from({ length: 24 }, (_, index) => ({
 
 function stats(count: number): PersonalStats {
   return {
-    scope: { kind: 'year', year: 2026 },
-    scopeLabel: '2026 so far',
     viewingCount: count,
     uniqueFilms: Math.min(count, 21),
-    libraryTotal: 482,
     runtimeMinutes: count * 112,
-    ratedCount: Math.max(0, count - 2),
     averageRating: count ? 7.4 : null,
     rewatches: Math.floor(count / 6),
     newToYou: count - Math.floor(count / 6),
     latestViewings: films.slice(0, count),
-    topGenres: [{ label: 'Drama', count: 8 }, { label: 'Thriller', count: 5 }],
-    topDirectors: [{ label: 'Synthetic Director', count: 3 }],
-    topActors: [{ label: 'Synthetic Performer', count: 4 }],
-    decades: [{ label: '1990s', count: 6 }],
-    languages: [{ label: 'EN', count: 12 }],
-    runtimeBands: [{ label: '90–120 min', count: 9 }],
-    activityByWeekday: [{ label: 'Friday', count: 7 }],
-    activityByMonth: [{ label: 'Aug', count: 5 }],
-    opinionOutliers: [],
-    tasteChanges: count < 8 ? ['There is not enough contrast yet for a meaningful taste-change claim.'] : ['Your ratings became 0.8 half-stars more selective in the later half.'],
-    availableYears: [2026, 2025, 2024],
   };
 }
 

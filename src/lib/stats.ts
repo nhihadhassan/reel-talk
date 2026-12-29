@@ -4,7 +4,7 @@ export type StatsScope =
   | { kind: 'year'; year: number }
   | { kind: 'custom-year'; year: number };
 
-export type RankedStat = { label: string; count: number; href?: string };
+export type RankedStat = { label: string; count: number };
 export type PosterStory = {
   movieId: string;
   slug: string;
@@ -15,29 +15,50 @@ export type PosterStory = {
   rating?: number | null;
 };
 
+/** The short version, for the home page, recaps and shared recaps. */
 export interface PersonalStats {
-  scope: StatsScope;
-  scopeLabel: string;
   viewingCount: number;
   uniqueFilms: number;
-  libraryTotal: number;
   runtimeMinutes: number;
-  ratedCount: number;
+  /** In half-stars, like every stored rating. */
   averageRating: number | null;
   rewatches: number;
   newToYou: number;
   latestViewings: PosterStory[];
-  topGenres: RankedStat[];
-  topDirectors: RankedStat[];
-  topActors: RankedStat[];
-  decades: RankedStat[];
-  languages: RankedStat[];
-  runtimeBands: RankedStat[];
-  activityByWeekday: RankedStat[];
-  activityByMonth: RankedStat[];
-  opinionOutliers: Array<PosterStory & { difference: number; communityRating: number }>;
-  tasteChanges: string[];
+}
+
+/** One bar in a chart over time. */
+export type ColumnStat = { label: string; name: string; count: number; href?: string };
+
+/** Films sharing something. Each film counts once, however often it was watched. */
+export type Breakdown = { label: string; count: number; average: number | null };
+export type PersonStat = Breakdown & { providerId: string };
+export type PersonRole = 'director' | 'actor' | 'writer' | 'cinematographer' | 'composer';
+
+export interface DetailedStats extends PersonalStats {
+  scope: StatsScope;
+  scopeLabel: string;
   availableYears: number[];
+  /** Films with no date. Only counted in the all-time view. */
+  undatedFilms: number;
+  ratedCount: number;
+  /** Films whose cast, genres and length have not been fetched yet. */
+  missingDetails: number;
+  timeline: ColumnStat[];
+  weekdays: ColumnStat[];
+  ratings: ColumnStat[];
+  genres: Breakdown[];
+  decades: Breakdown[];
+  languages: Breakdown[];
+  runtimeBands: Breakdown[];
+  contexts: Breakdown[];
+  mostWatched: Record<PersonRole, PersonStat[]>;
+  highestRated: Record<'director' | 'actor', PersonStat[]>;
+  topRated: PosterStory[];
+  mostRewatched: Array<PosterStory & { viewings: number }>;
+  records: Array<{ label: string; film: PosterStory; detail: string }>;
+  opinionOutliers: Array<PosterStory & { difference: number; communityRating: number }>;
+  ratingShift: string | null;
 }
 
 export interface PersonalRecap {

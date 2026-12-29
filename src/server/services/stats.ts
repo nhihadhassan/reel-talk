@@ -3,14 +3,32 @@ import 'server-only';
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 
 import type {
+  Breakdown,
   ClubYearbook,
+  DetailedStats,
   PersonalRecap,
   PersonalStats,
+  PersonRole,
+  PersonStat,
   PosterStory,
   StatsScope,
   TasteComparison,
 } from '@/lib/stats';
-import { describeRatingShift, runtimeBandFor, tasteConfidenceForOverlap } from '@/lib/stats-logic';
+import {
+  averageOfRatings,
+  breakdown,
+  decadeOf,
+  languageOf,
+  ratingShiftOf,
+  ratingsOf,
+  runtimeBreakdown,
+  tasteConfidenceForOverlap,
+  timelineOf,
+  weekdaysOf,
+  type SeenFilm,
+  type Viewing,
+} from '@/lib/stats-logic';
+import { formatDateOnly, formatRuntime } from '@/lib/utils';
 import { db } from '@/server/db';
 import {
   attendances,
@@ -28,15 +46,18 @@ import {
   users,
 } from '@/server/db/schema';
 import { NotFoundError, PermissionError } from '@/server/errors';
+import { needsBriefDetails } from '@/server/movies/catalog';
+import { viewableSql, type Viewer } from '@/server/privacy';
 import { getMembership } from '@/server/services/clubs';
 
-function scopeWhere(scope: StatsScope): SQL | undefined {
-  if (scope.kind === 'all-time') return undefined;
-  if (scope.kind === 'month') {
-    return sql`extract(year from ${diaryEntries.watchedDate}) = ${scope.year}
-      and extract(month from ${diaryEntries.watchedDate}) = ${scope.month}`;
-  }
-  return sql`extract(year from ${diaryEntries.watchedDate}) = ${scope.year}`;
+function scopeWhere(scope: StatsScope): SQL {
+  if (scope.kind === 'all-time') return sql`true`;
+  const [from, until] =
+    scope.kind === 'month'
+      ? [new Date(Date.UTC(scope.year, scope.month - 1, 1)), new Date(Date.UTC(scope.year, scope.month, 1))]
+      : [new Date(Date.UTC(scope.year, 0, 1)), new Date(Date.UTC(scope.year + 1, 0, 1))];
+  const day = (date: Date) => date.toISOString().slice(0, 10);
+  return sql`${diaryEntries.watchedDate} >= ${day(from)} and ${diaryEntries.watchedDate} < ${day(until)}`;
 }
 
 function scopeLabel(scope: StatsScope): string {
@@ -69,140 +90,272 @@ function poster(row: {
   };
 }
 
-export async function getPersonalStats(userId: string, scope: StatsScope): Promise<PersonalStats> {
-  const scopeFilter = scopeWhere(scope);
-  const entryFilter = and(eq(diaryEntries.userId, userId), isNull(diaryEntries.deletedAt), scopeFilter);
+const canSeeEntry = (viewer: Viewer) =>
+  viewableSql(sql`${diaryEntries.visibility}`, sql`${diaryEntries.userId}`, viewer);
 
-  const [entries, library, years, genreRows, peopleRows] = await Promise.all([
+/**
+ * The films a period covers, one row each, as far as the viewer may know.
+ *
+ * All time also takes films marked watched without a date, which is how most
+ * imported ratings arrive. A film with an entry the viewer cannot see is left
+ * out of that part, so a private viewing does not show through its state.
+ */
+function seenCte(userId: string, viewer: Viewer, scope: StatsScope): SQL {
+  const mine = sql`${diaryEntries.userId} = ${userId} and ${diaryEntries.deletedAt} is null`;
+  const logged = sql`
+    select ${diaryEntries.movieId} as movie_id, count(*)::int as viewings,
+      (array_agg(${diaryEntries.rating} order by ${diaryEntries.watchedDate} desc, ${diaryEntries.createdAt} desc)
+        filter (where ${diaryEntries.rating} is not null))[1] as rating
+    from ${diaryEntries}
+    where ${mine} and ${canSeeEntry(viewer)} and ${scopeWhere(scope)}
+    group by ${diaryEntries.movieId}`;
+  if (scope.kind !== 'all-time') return sql`with seen as (${logged})`;
+  return sql`with logged as (${logged}),
+    marked as (
+      select ${userMovieState.movieId} as movie_id, ${userMovieState.rating} as rating
+      from ${userMovieState}
+      where ${userMovieState.userId} = ${userId} and ${userMovieState.watched}
+        and not exists (
+          select 1 from ${diaryEntries}
+          where ${mine} and ${diaryEntries.movieId} = ${userMovieState.movieId} and not ${canSeeEntry(viewer)}
+        )
+    ),
+    seen as (
+      select coalesce(m.movie_id, l.movie_id) as movie_id, coalesce(l.viewings, 0) as viewings,
+        case when m.movie_id is null then l.rating else m.rating end as rating
+      from logged l full join marked m on m.movie_id = l.movie_id
+    )`;
+}
+
+type FilmRow = {
+  id: string;
+  slug: string;
+  title: string;
+  year: number | null;
+  poster_path: string | null;
+  runtime: number | null;
+  language: string | null;
+  rating_count: number;
+  rating_sum: number;
+  viewings: number;
+  rating: number | null;
+  missing: boolean;
+};
+
+async function loadPeriod(userId: string, viewer: Viewer, scope: StatsScope) {
+  const [filmRows, viewings] = await Promise.all([
+    db.execute<FilmRow>(sql`${seenCte(userId, viewer, scope)}
+      select ${movies.id}, ${movies.slug}, ${movies.title}, ${movies.year}, ${movies.posterPath}, ${movies.runtime},
+        ${movies.originalLanguage} as language, ${movies.ratingCount}, ${movies.ratingSum},
+        seen.viewings, seen.rating, ${needsBriefDetails()} as missing
+      from seen join ${movies} on ${movies.id} = seen.movie_id
+      order by lower(${movies.title}), ${movies.id}`),
     db
       .select({
-        id: movies.id,
-        slug: movies.slug,
-        title: movies.title,
-        year: movies.year,
-        posterPath: movies.posterPath,
-        runtime: movies.runtime,
-        language: movies.originalLanguage,
-        communityRatingCount: movies.ratingCount,
-        communityRatingSum: movies.ratingSum,
+        movieId: diaryEntries.movieId,
         watchedDate: diaryEntries.watchedDate,
         rating: diaryEntries.rating,
         rewatch: diaryEntries.isRewatch,
+        context: diaryEntries.viewingContext,
       })
       .from(diaryEntries)
-      .innerJoin(movies, eq(movies.id, diaryEntries.movieId))
-      .where(entryFilter)
+      .where(
+        and(eq(diaryEntries.userId, userId), isNull(diaryEntries.deletedAt), canSeeEntry(viewer), scopeWhere(scope)),
+      )
       .orderBy(desc(diaryEntries.watchedDate), desc(diaryEntries.createdAt)),
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(userMovieState)
-      .where(and(eq(userMovieState.userId, userId), eq(userMovieState.watched, true))),
+  ]);
+  const films = filmRows.map((row) => ({
+    ...poster({ ...row, posterPath: row.poster_path }),
+    rating: row.rating,
+    viewings: row.viewings,
+    runtime: row.runtime,
+    language: row.language,
+    communityCount: row.rating_count,
+    communitySum: row.rating_sum,
+    missing: row.missing,
+  }));
+  return { films, viewings, byId: new Map(films.map((film) => [film.movieId, film])) };
+}
+
+type Period = Awaited<ReturnType<typeof loadPeriod>>;
+
+function watchedFilm({ byId }: Period, viewing: Viewing): PosterStory[] {
+  const film = byId.get(viewing.movieId);
+  if (!film) return [];
+  return [{ ...card(film), watchedDate: viewing.watchedDate, rating: viewing.rating }];
+}
+
+/** Only what a poster needs, so shared recaps store nothing else. */
+const card = ({ movieId, slug, title, year, posterPath, rating }: SeenFilm): PosterStory => ({
+  movieId, slug, title, year, posterPath, rating,
+});
+
+function summarise(period: Period): PersonalStats {
+  const { films, viewings } = period;
+  return {
+    viewingCount: viewings.length,
+    uniqueFilms: films.length,
+    // A film without a date was still watched once.
+    runtimeMinutes: films.reduce((sum, film) => sum + (film.runtime ?? 0) * Math.max(1, film.viewings), 0),
+    averageRating: averageOfRatings(films.map((film) => film.rating)),
+    rewatches: viewings.filter((viewing) => viewing.rewatch).length,
+    newToYou: viewings.filter((viewing) => !viewing.rewatch).length,
+    latestViewings: viewings.slice(0, 24).flatMap((viewing) => watchedFilm(period, viewing)),
+  };
+}
+
+/** A member's own numbers. For anything another person can open, use `getDetailedStats`. */
+export async function getPersonalStats(userId: string, scope: StatsScope): Promise<PersonalStats> {
+  return summarise(await loadPeriod(userId, { id: userId, role: 'member' }, scope));
+}
+
+/** Best rated first, then the ones returned to. */
+const byRating = (a: SeenFilm, b: SeenFilm) =>
+  (b.rating ?? 0) - (a.rating ?? 0) || b.viewings - a.viewings || a.title.localeCompare(b.title);
+
+const PEOPLE_SHOWN = 6;
+/** One five-star film does not make somebody a favourite. */
+const FAVOURITE_MINIMUM = 3;
+
+const CONTEXTS: Record<string, string> = {
+  cinema: 'Cinema',
+  home: 'At home',
+  friend_home: 'Friend’s home',
+  club: 'Movie Club',
+  festival: 'Festival',
+  travel: 'Travelling',
+  other: 'Somewhere else',
+};
+
+/** Everything on the statistics page, counting only what the viewer may see. */
+export async function getDetailedStats(
+  profile: { id: string; username: string },
+  viewer: Viewer,
+  scope: StatsScope,
+): Promise<DetailedStats> {
+  const seen = seenCte(profile.id, viewer, scope);
+  const [period, years, genreRows, peopleRows] = await Promise.all([
+    loadPeriod(profile.id, viewer, scope),
     db
       .select({ year: sql<number>`extract(year from ${diaryEntries.watchedDate})::int` })
       .from(diaryEntries)
-      .where(and(eq(diaryEntries.userId, userId), isNull(diaryEntries.deletedAt)))
-      .groupBy(sql`extract(year from ${diaryEntries.watchedDate})`)
-      .orderBy(desc(sql`extract(year from ${diaryEntries.watchedDate})`)),
-    db
-      .select({ label: genres.name, count: sql<number>`count(*)::int` })
-      .from(diaryEntries)
-      .innerJoin(movieGenres, eq(movieGenres.movieId, diaryEntries.movieId))
-      .innerJoin(genres, eq(genres.id, movieGenres.genreId))
-      .where(entryFilter)
-      .groupBy(genres.name)
-      .orderBy(desc(sql`count(*)`))
-      .limit(8),
-    db
-      .select({
-        label: people.name,
-        kind: credits.kind,
-        job: credits.job,
-        count: sql<number>`count(*)::int`,
-      })
-      .from(diaryEntries)
-      .innerJoin(credits, eq(credits.movieId, diaryEntries.movieId))
-      .innerJoin(people, eq(people.id, credits.personId))
-      .where(
-        and(
-          entryFilter,
-          sql`((${credits.kind} = 'crew' and ${credits.job} = 'Director') or (${credits.kind} = 'cast' and ${credits.sortOrder} < 8))`,
-        ),
+      .where(and(eq(diaryEntries.userId, profile.id), isNull(diaryEntries.deletedAt), canSeeEntry(viewer)))
+      .groupBy(sql`1`)
+      .orderBy(desc(sql`1`)),
+    db.execute<Breakdown>(sql`${seen}
+      select ${genres.name} as label, count(*)::int as count, avg(seen.rating)::float as average
+      from seen
+      join ${movieGenres} on ${movieGenres.movieId} = seen.movie_id
+      join ${genres} on ${genres.id} = ${movieGenres.genreId}
+      group by ${genres.id}, ${genres.name}
+      order by count(*) desc, ${genres.name}
+      limit 8`),
+    // Someone credited twice on a film still made it once.
+    db.execute<PersonStat & { role: PersonRole; by_count: number; by_rating: number | null }>(sql`${seen},
+      worked as (
+        select distinct seen.movie_id, seen.rating, ${credits.personId} as person_id,
+          case
+            when ${credits.kind} = 'cast' then 'actor'
+            when ${credits.job} = 'Director' then 'director'
+            when ${credits.job} in ('Screenplay', 'Writer') then 'writer'
+            when ${credits.job} = 'Director of Photography' then 'cinematographer'
+            else 'composer'
+          end as role
+        from seen join ${credits} on ${credits.movieId} = seen.movie_id
+        where (${credits.kind} = 'cast' and ${credits.sortOrder} < 8)
+          or (${credits.kind} = 'crew' and ${credits.job} in
+            ('Director', 'Screenplay', 'Writer', 'Director of Photography', 'Original Music Composer'))
+      ),
+      totals as (
+        select person_id, role, count(*)::int as count, count(rating)::int as rated, avg(rating)::float as average
+        from worked group by person_id, role
+      ),
+      ranked as (
+        select totals.*, ${people.name} as label, ${people.providerId} as provider_id,
+          row_number() over (partition by role order by count desc, average desc nulls last, ${people.name})::int as by_count,
+          case when rated >= ${FAVOURITE_MINIMUM} then
+            row_number() over (partition by role, rated >= ${FAVOURITE_MINIMUM} order by average desc, count desc, ${people.name})::int
+          end as by_rating
+        from totals join ${people} on ${people.id} = totals.person_id
       )
-      .groupBy(people.name, credits.kind, credits.job)
-      .orderBy(desc(sql`count(*)`))
-      .limit(24),
+      select role, label, provider_id as "providerId", count, average, by_count, by_rating
+      from ranked where by_count <= ${PEOPLE_SHOWN} or by_rating <= ${PEOPLE_SHOWN}
+      order by role, by_count`),
   ]);
 
-  const unique = new Set(entries.map((entry) => entry.id));
-  const ratings = entries.map((entry) => entry.rating).filter((value): value is number => value !== null);
-  const ranked = (values: Array<string | number | null>, order?: string[]) => {
-    const counts = new Map<string, number>();
-    for (const value of values) {
-      const key = value == null || value === '' ? 'Unknown' : String(value);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    const result = [...counts].map(([label, count]) => ({ label, count }));
-    return order
-      ? result.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label))
-      : result.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-  };
-
-  const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const months = Array.from({ length: 12 }, (_, index) =>
-    new Intl.DateTimeFormat('en-CA', { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2020, index, 1))),
-  );
-  const difference = (entry: (typeof entries)[number]) => {
-    if (entry.rating == null || entry.communityRatingCount < 3) return null;
-    const community = entry.communityRatingSum / entry.communityRatingCount;
-    return { ...poster(entry), difference: entry.rating - community, communityRating: community };
-  };
-  const outliers = entries
-    .map(difference)
-    .filter((value): value is NonNullable<ReturnType<typeof difference>> => Boolean(value))
-    .sort((a, b) => Math.abs(b.difference) - Math.abs(a.difference))
-    .slice(0, 8);
-
-  const chronological = [...entries].sort((a, b) => a.watchedDate.localeCompare(b.watchedDate));
-  const midpoint = Math.floor(chronological.length / 2);
-  const firstHalf = chronological.slice(0, midpoint);
-  const secondHalf = chronological.slice(midpoint);
-  const halfAverage = (rows: typeof entries) => {
-    const values = rows.map((row) => row.rating).filter((value): value is number => value !== null);
-    return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-  };
-  const firstAverage = halfAverage(firstHalf);
-  const secondAverage = halfAverage(secondHalf);
-  const tasteChanges: string[] = [];
-  const ratingShift = describeRatingShift(firstAverage, secondAverage, entries.length);
-  if (ratingShift) tasteChanges.push(ratingShift);
-  if (entries.length >= 8 && entries.filter((entry) => entry.rewatch).length >= 2) {
-    tasteChanges.push('Rewatches became a meaningful part of this period rather than an occasional return.');
+  const { films, viewings } = period;
+  const known = films.filter((film) => film.runtime);
+  const byLength = [...known].sort((a, b) => a.runtime! - b.runtime!);
+  const oldest = [...films].filter((film) => film.year).sort((a, b) => a.year! - b.year!)[0];
+  const first = viewings.at(-1);
+  const records: DetailedStats['records'] = [];
+  if (first) {
+    const [film] = watchedFilm(period, first);
+    if (film) records.push({ label: 'First logged', film, detail: formatDateOnly(first.watchedDate) });
   }
-  if (!tasteChanges.length) tasteChanges.push('There is not enough contrast yet for a meaningful taste-change claim.');
+  if (byLength.length > 1) {
+    const [shortest, longest] = [byLength[0], byLength[byLength.length - 1]];
+    records.push({ label: 'Longest', film: card(longest), detail: formatRuntime(longest.runtime) ?? '' });
+    records.push({ label: 'Shortest', film: card(shortest), detail: formatRuntime(shortest.runtime) ?? '' });
+  }
+  if (oldest) records.push({ label: 'Oldest', film: card(oldest), detail: `Released in ${oldest.year}` });
+
+  const person = ({ label, providerId, count, average }: PersonStat): PersonStat => ({ label, providerId, count, average });
+  const mostWatched = (role: PersonRole) =>
+    peopleRows.filter((row) => row.role === role && row.by_count <= PEOPLE_SHOWN).map(person);
+  const highestRated = (role: PersonRole) =>
+    peopleRows
+      .filter((row) => row.role === role && row.by_rating !== null && row.by_rating <= PEOPLE_SHOWN)
+      .sort((a, b) => a.by_rating! - b.by_rating!)
+      .map(person);
+  const contexts = new Map<string, Array<number | null>>();
+  for (const { context, rating } of viewings) {
+    if (context) contexts.set(context, [...(contexts.get(context) ?? []), rating]);
+  }
 
   return {
+    ...summarise(period),
     scope,
     scopeLabel: scopeLabel(scope),
-    viewingCount: entries.length,
-    uniqueFilms: unique.size,
-    libraryTotal: library[0]?.count ?? 0,
-    runtimeMinutes: entries.reduce((sum, entry) => sum + (entry.runtime ?? 0), 0),
-    ratedCount: ratings.length,
-    averageRating: ratings.length ? ratings.reduce((sum, value) => sum + value, 0) / ratings.length : null,
-    rewatches: entries.filter((entry) => entry.rewatch).length,
-    newToYou: entries.filter((entry) => !entry.rewatch).length,
-    latestViewings: entries.slice(0, 24).map(poster),
-    topGenres: genreRows,
-    topDirectors: peopleRows.filter((row) => row.kind === 'crew').slice(0, 8).map(({ label, count }) => ({ label, count })),
-    topActors: peopleRows.filter((row) => row.kind === 'cast').slice(0, 8).map(({ label, count }) => ({ label, count })),
-    decades: ranked(entries.map((entry) => entry.year == null ? null : `${Math.floor(entry.year / 10) * 10}s`)),
-    languages: ranked(entries.map((entry) => entry.language?.toUpperCase() ?? null)),
-    runtimeBands: ranked(entries.map((entry) => runtimeBandFor(entry.runtime)), ['Under 90 min', '90–120 min', '121–150 min', 'Over 150 min', 'Unknown']),
-    activityByWeekday: ranked(entries.map((entry) => weekdays[new Date(`${entry.watchedDate}T12:00:00Z`).getUTCDay()]), weekdays),
-    activityByMonth: ranked(entries.map((entry) => months[Number(entry.watchedDate.slice(5, 7)) - 1]), months),
-    opinionOutliers: outliers,
-    tasteChanges,
     availableYears: years.map((row) => row.year),
+    undatedFilms: films.filter((film) => !film.viewings).length,
+    ratedCount: films.filter((film) => film.rating !== null).length,
+    missingDetails: films.filter((film) => film.missing).length,
+    timeline: timelineOf(viewings, scope, `/u/${encodeURIComponent(profile.username)}/stats`),
+    weekdays: weekdaysOf(viewings),
+    ratings: ratingsOf(films),
+    genres: genreRows.map(({ label, count, average }) => ({ label, count, average })),
+    decades: breakdown(films, decadeOf).slice(0, 8),
+    languages: breakdown(films, languageOf).slice(0, 8),
+    runtimeBands: runtimeBreakdown(films),
+    contexts: [...contexts]
+      .map(([key, ratings]) => ({ label: CONTEXTS[key] ?? key, count: ratings.length, average: averageOfRatings(ratings) }))
+      .sort((a, b) => b.count - a.count),
+    mostWatched: {
+      director: mostWatched('director'),
+      actor: mostWatched('actor'),
+      writer: mostWatched('writer'),
+      cinematographer: mostWatched('cinematographer'),
+      composer: mostWatched('composer'),
+    },
+    highestRated: { director: highestRated('director'), actor: highestRated('actor') },
+    topRated: films.filter((film) => (film.rating ?? 0) >= 8).sort(byRating).slice(0, 24).map(card),
+    mostRewatched: films
+      .filter((film) => film.viewings > 1)
+      .sort((a, b) => b.viewings - a.viewings || byRating(a, b))
+      .slice(0, 12)
+      .map((film) => ({ ...card(film), viewings: film.viewings })),
+    records,
+    opinionOutliers: films
+      .filter((film) => film.rating !== null && film.communityCount >= 3)
+      .map((film) => {
+        const communityRating = film.communitySum / film.communityCount;
+        return { ...card(film), communityRating, difference: film.rating! - communityRating };
+      })
+      .filter((film) => Math.abs(film.difference) >= 1)
+      .sort((a, b) => Math.abs(b.difference) - Math.abs(a.difference))
+      .slice(0, 8),
+    ratingShift: ratingShiftOf(viewings),
   };
 }
 
@@ -244,11 +397,10 @@ export async function getPersonalRecap(userId: string, year: number): Promise<Pe
     .where(and(eq(users.id, userId), isNull(users.deletedAt)))
     .limit(1);
   if (!owner) throw new NotFoundError('That profile no longer exists.');
-  const stats = await getPersonalStats(userId, { kind: 'year', year });
-  const highestRated = [...stats.latestViewings]
-    .filter((film) => film.rating != null)
-    .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
-    .slice(0, 6);
+  const period = await loadPeriod(userId, { id: userId, role: 'member' }, { kind: 'year', year });
+  const stats = summarise(period);
+  const highestRated = period.films.filter((film) => film.rating !== null).sort(byRating).slice(0, 6).map(card);
+  const opening = period.viewings.at(-1);
   const [clubContribution] = await db.execute<{ screenings: number; picks: number; ratings: number }>(sql`
     select
       count(distinct s.id)::int as screenings,
@@ -272,7 +424,7 @@ export async function getPersonalRecap(userId: string, year: number): Promise<Pe
     title: year === currentYear ? `${year} so far` : `${owner.displayName} in ${year}`,
     sparse: stats.viewingCount < 5,
     stats,
-    openingFilm: stats.latestViewings.length ? stats.latestViewings[stats.latestViewings.length - 1] : null,
+    openingFilm: (opening && watchedFilm(period, opening)[0]) ?? null,
     highestRated,
     collage: stats.latestViewings.slice(0, 18),
     clubContribution: {

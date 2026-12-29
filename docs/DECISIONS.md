@@ -466,7 +466,8 @@ of leaning on `VERCEL_PROJECT_PRODUCTION_URL`, which only exists inside Vercel.
 | 28 Dec 2026 | Ranked voting and one veto each, chosen per round; migration `0020` |
 | 28 Dec 2026 | Reminders on phones; migration `0021` |
 | 28 Dec 2026 | Streaming services and the club filter; migration `0022` |
-| Pending | Imports from IMDb, Trakt, Simkl and TV Time, read in the browser |
+| 28 Dec 2026 | Imports from IMDb, Trakt, Simkl and TV Time, read in the browser |
+| Pending | Detailed statistics, limited to what the viewer may see. Films in a member's library get genres, length, the first eight cast and the main crew from the evening job or a button on their page, not the full credits, which would fill the shared database |
 
 ---
 

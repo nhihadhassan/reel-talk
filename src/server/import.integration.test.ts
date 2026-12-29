@@ -76,6 +76,20 @@ suite('imports from other services', () => {
     expect((await state(0, 0)).logCount).toBe(2);
   });
 
+  it('takes the newest viewing as the current rating, whatever order the file is in', async () => {
+    const [film] = await db.insert(movies)
+      .values({ provider: 'tmdb', providerId: String(number + 9), slug: `import-${tag}-9`, title: `Many ${tag}`, year: 2009 }).returning();
+    const years = [2016, 2021, 2014, 2019, 2023, 2015, 2018, 2022];
+    await bring(3, [{
+      name: 'diary.csv',
+      text: ['Date,Name,Year,Letterboxd URI,Rating,Rewatch,Tags,Watched Date',
+        ...years.map((year) => `${year}-01-02,${film.title},2009,https://boxd.it/n${year},${year === 2023 ? 5 : 2},,,${year}-01-01`)].join('\n'),
+    }]);
+    const [current] = await db.select().from(userMovieState).where(eq(userMovieState.movieId, film.id));
+    expect(current).toMatchObject({ rating: 10, logCount: 8, lastWatchedDate: '2023-01-01' });
+    await db.delete(movies).where(eq(movies.id, film.id));
+  });
+
   it('does not log one viewing twice when it comes from two services', async () => {
     await bring(0, [{
       name: 'SimklBackup.json',

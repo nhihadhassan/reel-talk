@@ -157,7 +157,8 @@ tokens may lack project-setting permissions.
 due rounds by the club's local weekday, dispatches screening reminders, flushes
 queued email and prunes expired sessions/rate limits. The stored weekly hour
 is reserved; it does not create an hourly scheduler. `/api/cron/reminders` runs at
-**22:00 UTC daily** and repeats only the reminders, for whatever was planned since.
+**22:00 UTC daily** and repeats only the reminders, for whatever was planned since. It then uses up to
+30 seconds to fetch genres, length and main credits for films in members' libraries.
 
 Phone reminders use standard web push. `notify` queues a row, and it is sent after
 the response, or by the next scheduled run. The signing key is derived from
