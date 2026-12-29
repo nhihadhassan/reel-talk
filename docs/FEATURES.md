@@ -224,6 +224,12 @@ private and public clubs. Enforced by composing SQL predicates into the `WHERE`
 clause, so private rows never leave Postgres. Asserted in tests from the
 perspective of a stranger, a follower and a blocked user.
 
+A film whose diary entries are all hidden from someone is left out of what they
+see everywhere: profile, likes, totals, statistics, film pages, suggestions and
+taste comparisons. Public links, saved images and activity follow the same rule.
+Club counts leave out films logged as Only me. Anonymous site-wide averages
+still include every rating.
+
 ## Design and accessibility
 
 Original dark-first identity — near-black paper, ember accent, iris for club

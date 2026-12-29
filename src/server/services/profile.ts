@@ -28,6 +28,7 @@ import {
   type ViewingContext,
 } from '@/server/db/schema';
 import { viewableSql, type Viewer } from '@/server/privacy';
+import { shownEntry, shownFilms } from '@/server/shown-films';
 
 /* -------------------------------------------------------------------------- */
 /* Favourites                                                                 */
@@ -107,38 +108,40 @@ export type LibraryFilters = {
 
 export async function getWatchedFilms(
   userId: string,
+  viewer: Viewer,
   options: { sort?: FilmsSort; limit?: number; offset?: number; onlyRated?: boolean } & LibraryFilters = {},
 ) {
+  const shown = shownFilms(viewer);
   const sort = options.sort ?? 'recent';
   const orderBy =
     sort === 'rating'
-      ? [desc(userMovieState.rating), desc(userMovieState.updatedAt)]
+      ? [sql`${shown.rating} desc nulls last`, desc(shown.updatedAt)]
       : sort === 'title'
         ? [asc(movies.title)]
         : sort === 'release'
           ? [desc(movies.releaseDate)]
-          : [desc(sql`coalesce(${userMovieState.lastWatchedDate}, ${userMovieState.watchedAt}::date)`), desc(userMovieState.updatedAt)];
+          : [sql`${shown.watchedOn} desc nulls last`, desc(shown.updatedAt)];
 
   return db
-    .select({ movie: movies, state: userMovieState })
-    .from(userMovieState)
-    .innerJoin(movies, eq(movies.id, userMovieState.movieId))
+    .select({ movie: movies, state: { rating: shown.rating, liked: shown.liked } })
+    .from(shown)
+    .innerJoin(movies, eq(movies.id, shown.movieId))
     .where(
       and(
-        eq(userMovieState.userId, userId),
-        eq(userMovieState.watched, true),
-        options.onlyRated ? sql`${userMovieState.rating} is not null` : undefined,
-        options.onlyLiked ? eq(userMovieState.liked, true) : undefined,
-        options.ratingMin ? gte(userMovieState.rating, options.ratingMin) : undefined,
+        eq(shown.userId, userId),
+        eq(shown.watched, true),
+        options.onlyRated ? sql`${shown.rating} is not null` : undefined,
+        options.onlyLiked ? eq(shown.liked, true) : undefined,
+        options.ratingMin ? gte(shown.rating, options.ratingMin) : undefined,
         options.yearFrom ? gte(movies.year, options.yearFrom) : undefined,
         options.yearTo ? lte(movies.year, options.yearTo) : undefined,
         options.runtimeMax ? lte(movies.runtime, options.runtimeMax) : undefined,
         options.genreId ? sql`exists (select 1 from ${movieGenres} mg join ${genres} g on g.id = mg.genre_id where mg.movie_id = ${movies.id} and g.provider_id = ${options.genreId})` : undefined,
-        options.tag ? sql`exists (select 1 from ${diaryEntries} de join ${diaryEntryTags} det on det.diary_entry_id = de.id join ${tagsTable} t on t.id = det.tag_id where de.user_id = ${userId} and de.movie_id = ${movies.id} and lower(t.slug) = lower(${options.tag}) and de.deleted_at is null)` : undefined,
+        options.tag ? sql`exists (select 1 from ${diaryEntries} de join ${diaryEntryTags} det on det.diary_entry_id = de.id join ${tagsTable} t on t.id = det.tag_id where de.user_id = ${userId} and de.movie_id = ${movies.id} and lower(t.slug) = lower(${options.tag}) and ${shownEntry(viewer)})` : undefined,
         options.director ? sql`exists (select 1 from ${credits} c join ${people} p on p.id = c.person_id where c.movie_id = ${movies.id} and c.kind = 'crew' and c.job = 'Director' and lower(p.name) like ${`%${options.director.toLowerCase()}%`})` : undefined,
-        options.rewatch ? sql`exists (select 1 from ${diaryEntries} de where de.user_id = ${userId} and de.movie_id = ${movies.id} and de.is_rewatch = true and de.deleted_at is null)` : undefined,
-        options.clubId ? sql`exists (select 1 from ${diaryEntries} de join ${screenings} s on s.id = de.screening_id where de.user_id = ${userId} and de.movie_id = ${movies.id} and s.club_id = ${options.clubId} and de.deleted_at is null)` : undefined,
-        options.viewingContext ? sql`exists (select 1 from ${diaryEntries} de where de.user_id = ${userId} and de.movie_id = ${movies.id} and de.viewing_context = ${options.viewingContext} and de.deleted_at is null)` : undefined,
+        options.rewatch ? sql`exists (select 1 from ${diaryEntries} de where de.user_id = ${userId} and de.movie_id = ${movies.id} and de.is_rewatch = true and ${shownEntry(viewer)})` : undefined,
+        options.clubId ? sql`exists (select 1 from ${diaryEntries} de join ${screenings} s on s.id = de.screening_id where de.user_id = ${userId} and de.movie_id = ${movies.id} and s.club_id = ${options.clubId} and ${shownEntry(viewer)})` : undefined,
+        options.viewingContext ? sql`exists (select 1 from ${diaryEntries} de where de.user_id = ${userId} and de.movie_id = ${movies.id} and de.viewing_context = ${options.viewingContext} and ${shownEntry(viewer)})` : undefined,
         options.owned ? sql`exists (select 1 from ${ownershipCopies} oc where oc.user_id = ${userId} and oc.movie_id = ${movies.id})` : undefined,
       ),
     )
@@ -147,11 +150,12 @@ export async function getWatchedFilms(
     .offset(options.offset ?? 0);
 }
 
-export async function countWatchedFilms(userId: string): Promise<number> {
+export async function countWatchedFilms(userId: string, viewer: Viewer): Promise<number> {
+  const shown = shownFilms(viewer);
   const [row] = await db
     .select({ value: sql<number>`count(*)::int` })
-    .from(userMovieState)
-    .where(and(eq(userMovieState.userId, userId), eq(userMovieState.watched, true)));
+    .from(shown)
+    .where(and(eq(shown.userId, userId), eq(shown.watched, true)));
   return row?.value ?? 0;
 }
 
@@ -393,13 +397,14 @@ export async function getLikedReviews(userId: string, viewer: Viewer, limit = 20
     .limit(limit);
 }
 
-export async function getLikedFilms(userId: string, limit = 30) {
+export async function getLikedFilms(userId: string, viewer: Viewer, limit = 30) {
+  const shown = shownFilms(viewer);
   const rows = await db
     .select({ movie: movies })
-    .from(userMovieState)
-    .innerJoin(movies, eq(movies.id, userMovieState.movieId))
-    .where(and(eq(userMovieState.userId, userId), eq(userMovieState.liked, true)))
-    .orderBy(desc(userMovieState.likedAt))
+    .from(shown)
+    .innerJoin(movies, eq(movies.id, shown.movieId))
+    .where(and(eq(shown.userId, userId), eq(shown.liked, true)))
+    .orderBy(desc(shown.likedAt))
     .limit(limit);
   return rows.map((r) => r.movie);
 }
@@ -425,20 +430,21 @@ export type ProfileStats = {
  * profile is derived here rather than in the page, so the same numbers back the
  * profile, the recap and (later) any export.
  */
-export async function getProfileStats(userId: string): Promise<ProfileStats> {
+export async function getProfileStats(userId: string, viewer: Viewer): Promise<ProfileStats> {
+  const shown = shownFilms(viewer);
   const year = new Date().getFullYear();
 
   const [totals, diaryTotals, genreRows, directorRows] = await Promise.all([
     db
       .select({
-        filmCount: sql<number>`count(*) filter (where ${userMovieState.watched})::int`,
-        ratingCount: sql<number>`count(*) filter (where ${userMovieState.rating} is not null)::int`,
-        ratingSum: sql<number>`coalesce(sum(${userMovieState.rating}), 0)::int`,
-        runtime: sql<number>`coalesce(sum(${movies.runtime}) filter (where ${userMovieState.watched}), 0)::int`,
+        filmCount: sql<number>`count(*) filter (where ${shown.watched})::int`,
+        ratingCount: sql<number>`count(*) filter (where ${shown.rating} is not null)::int`,
+        ratingSum: sql<number>`coalesce(sum(${shown.rating}), 0)::int`,
+        runtime: sql<number>`coalesce(sum(${movies.runtime}) filter (where ${shown.watched}), 0)::int`,
       })
-      .from(userMovieState)
-      .innerJoin(movies, eq(movies.id, userMovieState.movieId))
-      .where(eq(userMovieState.userId, userId)),
+      .from(shown)
+      .innerJoin(movies, eq(movies.id, shown.movieId))
+      .where(eq(shown.userId, userId)),
 
     db
       .select({
@@ -447,24 +453,24 @@ export async function getProfileStats(userId: string): Promise<ProfileStats> {
         rewatches: sql<number>`count(*) filter (where ${diaryEntries.isRewatch})::int`,
       })
       .from(diaryEntries)
-      .where(and(eq(diaryEntries.userId, userId), isNull(diaryEntries.deletedAt))),
+      .where(and(eq(diaryEntries.userId, userId), isNull(diaryEntries.deletedAt), viewableSql(sql`${diaryEntries.visibility}`, sql`${diaryEntries.userId}`, viewer))),
 
     db
       .select({ name: genres.name, slug: genres.slug, count: sql<number>`count(*)::int` })
-      .from(userMovieState)
-      .innerJoin(movieGenres, eq(movieGenres.movieId, userMovieState.movieId))
+      .from(shown)
+      .innerJoin(movieGenres, eq(movieGenres.movieId, shown.movieId))
       .innerJoin(genres, eq(genres.id, movieGenres.genreId))
-      .where(and(eq(userMovieState.userId, userId), eq(userMovieState.watched, true)))
+      .where(and(eq(shown.userId, userId), eq(shown.watched, true)))
       .groupBy(genres.name, genres.slug)
       .orderBy(desc(sql`count(*)`))
       .limit(5),
 
     db.execute<{ name: string; provider_id: string; count: number }>(sql`
       select p.name, p.provider_id, count(*)::int as count
-      from nitrate.user_movie_state ums
-      join nitrate.credits c on c.movie_id = ums.movie_id and c.kind = 'crew' and c.job = 'Director'
+      from ${shown}
+      join nitrate.credits c on c.movie_id = ${shown.movieId} and c.kind = 'crew' and c.job = 'Director'
       join nitrate.people p on p.id = c.person_id
-      where ums.user_id = ${userId} and ums.watched
+      where ${shown.userId} = ${userId} and ${shown.watched}
       group by p.name, p.provider_id
       order by count(*) desc
       limit 1
@@ -472,10 +478,10 @@ export async function getProfileStats(userId: string): Promise<ProfileStats> {
   ]);
 
   const histogramRows = await db
-    .select({ rating: userMovieState.rating, count: sql<number>`count(*)::int` })
-    .from(userMovieState)
-    .where(and(eq(userMovieState.userId, userId), sql`${userMovieState.rating} is not null`))
-    .groupBy(userMovieState.rating);
+    .select({ rating: shown.rating, count: sql<number>`count(*)::int` })
+    .from(shown)
+    .where(and(eq(shown.userId, userId), sql`${shown.rating} is not null`))
+    .groupBy(shown.rating);
 
   const counts = new Map(histogramRows.map((r) => [r.rating!, r.count]));
   const maxCount = Math.max(1, ...histogramRows.map((r) => r.count));

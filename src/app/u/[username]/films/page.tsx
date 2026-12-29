@@ -41,7 +41,7 @@ export default async function ProfileFilmsPage({
   const pageNumber = Math.max(1, Number(page) || 1);
 
   const [films, total] = await Promise.all([
-    getWatchedFilms(profile.id, {
+    getWatchedFilms(profile.id, viewer, {
       sort: activeSort,
       limit: PAGE_SIZE,
       offset: (pageNumber - 1) * PAGE_SIZE,
@@ -51,7 +51,7 @@ export default async function ProfileFilmsPage({
       clubId: query.club, viewingContext: query.context, runtimeMax: Number(query.runtimeMax) || undefined,
       owned: access.isSelf && query.owned === '1',
     }),
-    countWatchedFilms(profile.id),
+    countWatchedFilms(profile.id, viewer),
   ]);
 
   const region = query.available === '1' && viewer && access.isSelf ? await resolveWatchRegion(viewer.watchRegion) : null;

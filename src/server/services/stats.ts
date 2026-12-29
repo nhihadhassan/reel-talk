@@ -42,12 +42,12 @@ import {
   movies,
   people,
   screenings,
-  userMovieState,
   users,
 } from '@/server/db/schema';
 import { NotFoundError, PermissionError } from '@/server/errors';
 import { needsBriefDetails } from '@/server/movies/catalog';
 import { viewableSql, type Viewer } from '@/server/privacy';
+import { shownFilms } from '@/server/shown-films';
 import { getMembership } from '@/server/services/clubs';
 
 function scopeWhere(scope: StatsScope): SQL {
@@ -97,8 +97,7 @@ const canSeeEntry = (viewer: Viewer) =>
  * The films a period covers, one row each, as far as the viewer may know.
  *
  * All time also takes films marked watched without a date, which is how most
- * imported ratings arrive. A film with an entry the viewer cannot see is left
- * out of that part, so a private viewing does not show through its state.
+ * imported ratings arrive. `shownFilms` keeps private viewings out of that part.
  */
 function seenCte(userId: string, viewer: Viewer, scope: StatsScope): SQL {
   const mine = sql`${diaryEntries.userId} = ${userId} and ${diaryEntries.deletedAt} is null`;
@@ -110,15 +109,11 @@ function seenCte(userId: string, viewer: Viewer, scope: StatsScope): SQL {
     where ${mine} and ${canSeeEntry(viewer)} and ${scopeWhere(scope)}
     group by ${diaryEntries.movieId}`;
   if (scope.kind !== 'all-time') return sql`with seen as (${logged})`;
+  const shown = shownFilms(viewer);
   return sql`with logged as (${logged}),
     marked as (
-      select ${userMovieState.movieId} as movie_id, ${userMovieState.rating} as rating
-      from ${userMovieState}
-      where ${userMovieState.userId} = ${userId} and ${userMovieState.watched}
-        and not exists (
-          select 1 from ${diaryEntries}
-          where ${mine} and ${diaryEntries.movieId} = ${userMovieState.movieId} and not ${canSeeEntry(viewer)}
-        )
+      select ${shown.movieId} as movie_id, ${shown.rating} as rating
+      from ${shown} where ${shown.userId} = ${userId} and ${shown.watched}
     ),
     seen as (
       select coalesce(m.movie_id, l.movie_id) as movie_id, coalesce(l.viewings, 0) as viewings,
@@ -390,14 +385,19 @@ export async function getDiaryAnniversaries(userId: string, today = new Date()) 
   }));
 }
 
-export async function getPersonalRecap(userId: string, year: number): Promise<PersonalRecap> {
+export async function getPersonalRecap(
+  userId: string,
+  year: number,
+  /** Null for anything that leaves the site, such as a share link. */
+  viewer: Viewer = { id: userId, role: 'member' },
+): Promise<PersonalRecap> {
   const [owner] = await db
     .select({ id: users.id, username: users.username, displayName: users.displayName })
     .from(users)
     .where(and(eq(users.id, userId), isNull(users.deletedAt)))
     .limit(1);
   if (!owner) throw new NotFoundError('That profile no longer exists.');
-  const period = await loadPeriod(userId, { id: userId, role: 'member' }, { kind: 'year', year });
+  const period = await loadPeriod(userId, viewer, { kind: 'year', year });
   const stats = summarise(period);
   const highestRated = period.films.filter((film) => film.rating !== null).sort(byRating).slice(0, 6).map(card);
   const opening = period.viewings.at(-1);
@@ -441,7 +441,7 @@ export async function getPersonalRecap(userId: string, year: number): Promise<Pe
   };
 }
 
-export async function getTasteComparison(leftId: string, rightId: string): Promise<TasteComparison> {
+export async function getTasteComparison(leftId: string, rightId: string, viewer: Viewer): Promise<TasteComparison> {
   if (leftId === rightId) throw new PermissionError('Choose another person to compare with.');
   const profiles = await db
     .select({ id: users.id, username: users.username, displayName: users.displayName })
@@ -450,21 +450,22 @@ export async function getTasteComparison(leftId: string, rightId: string): Promi
   const left = profiles.find((profile) => profile.id === leftId);
   const right = profiles.find((profile) => profile.id === rightId);
   if (!left || !right) throw new NotFoundError('One of those profiles no longer exists.');
+  const shown = shownFilms(viewer);
   const states = await db
     .select({
-      userId: userMovieState.userId,
-      rating: userMovieState.rating,
-      liked: userMovieState.liked,
-      watched: userMovieState.watched,
+      userId: shown.userId,
+      rating: shown.rating,
+      liked: shown.liked,
+      watched: shown.watched,
       id: movies.id,
       slug: movies.slug,
       title: movies.title,
       year: movies.year,
       posterPath: movies.posterPath,
     })
-    .from(userMovieState)
-    .innerJoin(movies, eq(movies.id, userMovieState.movieId))
-    .where(and(inArray(userMovieState.userId, [leftId, rightId]), eq(userMovieState.watched, true)));
+    .from(shown)
+    .innerJoin(movies, eq(movies.id, shown.movieId))
+    .where(and(inArray(shown.userId, [leftId, rightId]), eq(shown.watched, true)));
   const byMovie = new Map<string, { film: PosterStory; left?: (typeof states)[number]; right?: (typeof states)[number] }>();
   for (const state of states) {
     const item = byMovie.get(state.id) ?? { film: poster(state) };

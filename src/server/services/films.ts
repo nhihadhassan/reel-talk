@@ -2,6 +2,7 @@ import 'server-only';
 
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 
+import type { Visibility } from '@/lib/types';
 import { slugify } from '@/lib/utils';
 import { db, type DbOrTx } from '@/server/db';
 import {
@@ -200,8 +201,9 @@ export async function updateFilmState(
       .where(eq(userMovieState.id, before.id))
       .returning();
 
-    if (options.emitActivity !== false) {
-      const visibility = options.visibility ?? 'public';
+    const visibility =
+      options.emitActivity === false ? 'private' : await announceTo(tx, userId, movieId, options.visibility ?? 'public');
+    if (visibility !== 'private') {
       const events: (typeof activityEvents.$inferInsert)[] = [];
       if (patch.rating !== undefined && patch.rating !== null) {
         events.push({ actorId: userId, type: 'film_rated', movieId, visibility, metadata: { rating: patch.rating } });
@@ -219,6 +221,21 @@ export async function updateFilmState(
   };
 
   return options.tx ? run(options.tx) : db.transaction(run);
+}
+
+/**
+ * Who may hear about a new rating or like. Never more people than may see the
+ * member's diary entries for the film, deleted ones included.
+ */
+async function announceTo(tx: DbOrTx, userId: string, movieId: string, wanted: Visibility): Promise<Visibility> {
+  const entries = await tx
+    .selectDistinct({ visibility: diaryEntries.visibility })
+    .from(diaryEntries)
+    .where(and(eq(diaryEntries.userId, userId), eq(diaryEntries.movieId, movieId)));
+  if (!entries.length) return wanted;
+  const order: Visibility[] = ['private', 'followers', 'public'];
+  const widest = Math.max(...entries.map((entry) => order.indexOf(entry.visibility)));
+  return order[Math.min(widest, order.indexOf(wanted))];
 }
 
 /* -------------------------------------------------------------------------- */

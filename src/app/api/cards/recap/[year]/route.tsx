@@ -9,7 +9,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ yea
   return cardRoute(async () => {
     const user = await requireUser();
     const year = Number((await params).year);
-    const recap = await getPersonalRecap(user.id, year);
+    const recap = await getPersonalRecap(user.id, year, null);
     return storyCard({
       eyebrow: recap.title,
       title: `${recap.stats.uniqueFilms} films shaped the year.`,

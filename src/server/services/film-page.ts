@@ -17,7 +17,6 @@ import {
   movies,
   people,
   screenings,
-  userMovieState,
   users,
   type Movie,
 } from '@/server/db/schema';
@@ -25,6 +24,7 @@ import { toFilmRef } from '@/server/movies/catalog';
 import type { ProviderCredit, ProviderGenre } from '@/server/movies/provider';
 import { slugify } from '@/lib/utils';
 import { viewableSql, type Viewer } from '@/server/privacy';
+import { notOnlyPrivate, shownFilms } from '@/server/shown-films';
 
 export type FilmCredits = {
   directors: { id: string; name: string; slug: string; providerId: string }[];
@@ -155,6 +155,7 @@ export async function getFriendContext(
 ): Promise<FriendContext> {
   const empty: FriendContext = { friends: [], watchedCount: 0, likedCount: 0, averageRating: null };
   if (!viewerId) return empty;
+  const shown = shownFilms({ id: viewerId, role: 'member' });
 
   const rows = await db
     .select({
@@ -162,8 +163,8 @@ export async function getFriendContext(
       username: users.username,
       displayName: users.displayName,
       avatarAssetId: users.avatarAssetId,
-      rating: userMovieState.rating,
-      liked: userMovieState.liked,
+      rating: shown.rating,
+      liked: shown.liked,
       reviewId: sql<string | null>`(
         select e.id from nitrate.diary_entries e
         where e.user_id = ${users.id}
@@ -201,14 +202,14 @@ export async function getFriendContext(
     .from(follows)
     .innerJoin(users, eq(users.id, follows.followingId))
     .innerJoin(
-      userMovieState,
-      and(eq(userMovieState.userId, users.id), eq(userMovieState.movieId, movieId)),
+      shown,
+      and(eq(shown.userId, users.id), eq(shown.movieId, movieId)),
     )
     .where(
-      and(eq(follows.followerId, viewerId), eq(userMovieState.watched, true), isNull(users.deletedAt), isNull(users.suspendedAt)),
+      and(eq(follows.followerId, viewerId), eq(shown.watched, true), isNull(users.deletedAt), isNull(users.suspendedAt)),
     )
     // Reviewers first, then the highest ratings: the most useful rows on top.
-    .orderBy(desc(sql`(${userMovieState.rating} is not null)`), desc(userMovieState.rating))
+    .orderBy(desc(sql`(${shown.rating} is not null)`), desc(shown.rating))
     .limit(12);
 
   const rated = rows.filter((row) => row.rating != null);
@@ -326,7 +327,7 @@ export async function getViewerClubInterest(viewerId: string | null, movieId: st
         select count(*) from nitrate.user_movie_state ums
         join nitrate.club_members cm on cm.user_id = ums.user_id
         where cm.club_id = ${clubs.id} and cm.status = 'active'
-          and ums.movie_id = ${movieId} and ums.watched
+          and ums.movie_id = ${movieId} and ums.watched and ${notOnlyPrivate(sql`ums`)}
       )::int`,
       inIdeas: sql<boolean>`exists (
         select 1 from nitrate.club_queue_items qi

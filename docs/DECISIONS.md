@@ -22,6 +22,10 @@ fetched and then hidden — it never leaves Postgres.
 protect an API route someone adds later. The integration suite asserts this from
 the perspective of a stranger, a follower and a blocked user.
 
+A film record (`user_movie_state`) has no visibility of its own, so other
+people's records are read through `shownFilms` in `src/server/shown-films.ts`,
+never from the table.
+
 ### 2. One write path per concept
 
 Every surface that changes how a user feels about a film — the film page
@@ -468,6 +472,7 @@ of leaning on `VERCEL_PROJECT_PRODUCTION_URL`, which only exists inside Vercel.
 | 28 Dec 2026 | Streaming services and the club filter; migration `0022` |
 | 28 Dec 2026 | Imports from IMDb, Trakt, Simkl and TV Time, read in the browser |
 | Pending | Detailed statistics, limited to what the viewer may see. Films in a member's library get genres, length, the first eight cast and the main crew from the evening job or a button on their page, not the full credits, which would fill the shared database |
+| Pending | Films logged privately no longer show through ratings, likes, totals, suggestions, club counts or public links |
 
 ---
 

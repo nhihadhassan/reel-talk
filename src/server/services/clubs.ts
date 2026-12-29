@@ -75,6 +75,7 @@ import {
   PermissionError,
   ValidationError,
 } from '@/server/errors';
+import { notOnlyPrivate } from '@/server/shown-films';
 
 /* -------------------------------------------------------------------------- */
 /* State machine                                                              */
@@ -706,7 +707,7 @@ export async function getClubQueue(clubId: string, limit = 50): Promise<QueueEnt
       .select({
         movieId: userMovieState.movieId,
         watchlist: sql<number>`count(*) filter (where ${userMovieState.inWatchlist})::int`,
-        watched: sql<number>`count(*) filter (where ${userMovieState.watched})::int`,
+        watched: sql<number>`count(*) filter (where ${userMovieState.watched} and ${notOnlyPrivate(sql`${userMovieState}`)})::int`,
       })
       .from(userMovieState)
       .innerJoin(
@@ -3657,7 +3658,7 @@ export async function getClubIntelligence(clubId: string): Promise<{
             select 1 from nitrate.user_movie_state ums
             join nitrate.club_members cm on cm.user_id = ums.user_id
               and cm.club_id = ${clubId} and cm.status = 'active'
-            where ums.movie_id = ${movies.id} and ums.watched
+            where ums.movie_id = ${movies.id} and ums.watched and ${notOnlyPrivate(sql`ums`)}
           )`,
         ),
       )
@@ -3683,7 +3684,7 @@ export async function getClubIntelligence(clubId: string): Promise<{
     // The source data for the ranked shortlist. It is intentionally scoped to
     // active club members, so personal watchlist visibility never escapes the club.
     db
-      .select({ movie: movies, userId: userMovieState.userId, inWatchlist: userMovieState.inWatchlist, watched: userMovieState.watched })
+      .select({ movie: movies, userId: userMovieState.userId, inWatchlist: userMovieState.inWatchlist, watched: sql<boolean>`(${userMovieState.watched} and ${notOnlyPrivate(sql`${userMovieState}`)})` })
       .from(userMovieState)
       .innerJoin(movies, eq(movies.id, userMovieState.movieId))
       .innerJoin(

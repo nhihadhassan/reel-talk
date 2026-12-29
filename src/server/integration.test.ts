@@ -290,7 +290,7 @@ suite('nitrate integration', () => {
   });
 
   it('computes profile statistics from real data', async () => {
-    const stats = await getProfileStats(alex.id);
+    const stats = await getProfileStats(alex.id, { id: alex.id, role: 'member' });
     // Heat twice (now a 10) and Stalker once (a 9).
     expect(stats.filmCount).toBe(2);
     expect(stats.diaryCount).toBe(3);

@@ -23,7 +23,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ oth
     if (!other || !(await resolveProfileAccess(other, { id: user.id, role: user.role })).canView) {
       return new Response('Not found.', { status: 404 });
     }
-    const comparison = await getTasteComparison(user.id, otherUserId);
+    const comparison = await getTasteComparison(user.id, otherUserId, null);
     return storyCard({
       eyebrow: 'Taste, compared honestly',
       title: `${comparison.left.displayName} & ${comparison.right.displayName}`,
