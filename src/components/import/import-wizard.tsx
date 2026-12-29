@@ -431,7 +431,7 @@ export function ImportWizard({
 
       <section className="border-t border-line pt-6">
         <fieldset className="mb-6" disabled={pending}>
-          <legend className="mb-2 text-sm font-medium">Who can see your imported diary and reviews?</legend>
+          <legend className="mb-2 text-sm font-medium">Who can see your imported films, ratings and reviews?</legend>
           <div className="grid gap-1.5 sm:grid-cols-3">
             {(Object.keys(VISIBILITY_LABELS) as Visibility[]).map((option) => (
               <button
@@ -450,7 +450,9 @@ export function ImportWizard({
             ))}
           </div>
           <p className="mt-1.5 text-xs text-dim">
-            Imported lists are always private. Films already in your diary keep their current setting.
+            Imported lists are always private. Films you already have here keep their setting, unless the file adds a
+            rating or like to them. To change films without a date later, import the file again and pick another option.
+            Diary entries can be edited one at a time.
           </p>
         </fieldset>
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -9,22 +9,27 @@ import { viewableSql, type Viewer } from '@/server/privacy';
 /**
  * Members' film records (watched, liked, rated) as far as the viewer may know.
  *
- * A record has no visibility of its own, but it is updated by diary entries that
- * do. So read other people's records through here, never from `userMovieState`:
+ * A record is updated by diary entries, which have their own visibility, and one
+ * that was imported without a date may have a limit of its own. So read other people's records through here, never from `userMovieState`:
  *
- * - no entry is hidden from the viewer: the record as it is;
- * - some are hidden: only what the entries they can see say about the film;
- * - all are hidden: nothing, as if the film was never logged.
+ * - nothing about it is hidden from the viewer: the record as it is;
+ * - something is hidden: only what the entries they can see say about the film;
+ * - there are none they can see: nothing, as if the film was never logged.
  *
  * A deleted entry still counts as hidden. Deleting a private viewing must not be
  * what makes the film public. The owner always sees their own records in full.
  */
 export function shownFilms(viewer: Viewer) {
   const visible = viewableSql(sql`e.visibility`, sql`e.user_id`, viewer);
+  const recordVisible = viewableSql(
+    sql`coalesce(${userMovieState.visibility}, 'public')`,
+    sql`${userMovieState.userId}`,
+    viewer,
+  );
   const newest = sql`order by e.watched_date desc, e.created_at desc`;
   const seen = sql`(${visible} and e.deleted_at is null)`;
   const entries = sql`(
-    select coalesce(bool_or(not ${visible}), false) as hidden, coalesce(bool_or(${seen}), false) as shown,
+    select (coalesce(bool_or(not ${visible}), false) or not ${recordVisible}) as hidden, coalesce(bool_or(${seen}), false) as shown,
       (array_agg(e.rating ${newest}) filter (where ${seen} and e.rating is not null))[1] as rating,
       coalesce(bool_or(e.liked) filter (where ${seen}), false) as liked,
       max(e.watched_date) filter (where ${seen}) as last_watched,
@@ -62,11 +67,11 @@ export const shownEntry = (viewer: Viewer) =>
 
 /**
  * For club counts, which name nobody: leaves out a film its member only ever
- * logged as "Only me". `record` is the alias of a film record.
+ * logged or imported as "Only me". `record` is the alias of a film record.
  */
 export const notOnlyPrivate = (record: SQL) => sql`(
-  not exists (select 1 from ${diaryEntries} e
-    where e.user_id = ${record}.user_id and e.movie_id = ${record}.movie_id and e.visibility = 'private')
+  (${record}.visibility is distinct from 'private' and not exists (select 1 from ${diaryEntries} e
+    where e.user_id = ${record}.user_id and e.movie_id = ${record}.movie_id and e.visibility = 'private'))
   or exists (select 1 from ${diaryEntries} e
     where e.user_id = ${record}.user_id and e.movie_id = ${record}.movie_id and e.visibility <> 'private' and e.deleted_at is null)
 )`;

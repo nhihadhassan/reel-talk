@@ -107,6 +107,7 @@ The ordered migration journal currently includes:
 | `0020_veto_and_ranked_voting` | Ranked ballots and vetoes. Apply before deploying the code that uses it |
 | `0021_phone_reminders` | Devices, phone preferences and the push queue. Apply before deploying the code that uses it |
 | `0022_streaming_services` | The streaming services a member has. Apply before deploying the code that uses it |
+| `0023_film_record_visibility` | Who may see an imported film that has no diary entry. Apply before deploying the code that uses it |
 
 Use the repository's canonical names and `drizzle/meta/_journal.json`. Older
 local files named `0015_club_wheel_overrides` and

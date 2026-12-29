@@ -380,6 +380,7 @@ export async function runImport(
               // What the member has already said here wins over the file.
               rating: state?.rating ? undefined : (payload.rating ?? undefined),
               liked: payload.liked || undefined,
+              importedFor: visibility,
             },
             { emitActivity: false },
           );

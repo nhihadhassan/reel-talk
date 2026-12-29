@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto';
 
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { readExport, type ImportFile } from '@/lib/import';
 import { db } from '@/server/db';
-import { diaryEntries, importRows, listItems, lists, movies, userMovieState, users } from '@/server/db/schema';
+import { activityEvents, diaryEntries, follows, importRows, listItems, lists, movies, userMovieState, users } from '@/server/db/schema';
 import { createImportBatch, matchBatch, runImport } from '@/server/import/importer';
+import type { Viewer } from '@/server/privacy';
 import { logFilm, updateFilmState } from '@/server/services/films';
+import { getWatchedFilms } from '@/server/services/profile';
+import { notOnlyPrivate } from '@/server/shown-films';
 
 const suite = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 const tag = randomUUID().slice(0, 8);
@@ -21,7 +24,7 @@ suite('imports from other services', () => {
     ids = (
       await db
         .insert(users)
-        .values(['a', 'b', 'c', 'd'].map((n) => ({ email: `import-${n}-${tag}@example.test`, username: `import_${n}_${tag}`, displayName: n, passwordHash: 'x' })))
+        .values(['a', 'b', 'c', 'd', 'e'].map((n) => ({ email: `import-${n}-${tag}@example.test`, username: `import_${n}_${tag}`, displayName: n, passwordHash: 'x' })))
         .returning({ id: users.id })
     ).map(({ id }) => id);
     films = await db
@@ -38,11 +41,11 @@ suite('imports from other services', () => {
     if (films) await db.delete(movies).where(inArray(movies.id, films.map(({ id }) => id)));
   });
 
-  const bring = async (person: number, files: ImportFile[], listsAre?: 'list') => {
+  const bring = async (person: number, files: ImportFile[], listsAre?: 'list', visibility: 'public' | 'followers' | 'private' = 'private') => {
     const reading = readExport(files, listsAre);
     const { batch } = await createImportBatch(ids[person], { ...reading, fileNames: files.map(({ name }) => name) });
     while ((await matchBatch(ids[person], batch.id)).remaining);
-    const { summary } = await runImport(ids[person], batch.id, { visibility: 'private' });
+    const { summary } = await runImport(ids[person], batch.id, { visibility });
     return { batch, summary };
   };
   const state = async (person: number, film: number) =>
@@ -88,6 +91,58 @@ suite('imports from other services', () => {
     const [current] = await db.select().from(userMovieState).where(eq(userMovieState.movieId, film.id));
     expect(current).toMatchObject({ rating: 10, logCount: 8, lastWatchedDate: '2023-01-01' });
     await db.delete(movies).where(eq(movies.id, film.id));
+  });
+
+  it('keeps films without a date to the people chosen for the import', async () => {
+    const [owner, follower] = [ids[4], ids[0]];
+    await db.insert(follows).values({ followerId: follower, followingId: owner });
+    const seenBy = async (viewer: Viewer) =>
+      Object.fromEntries((await getWatchedFilms(owner, viewer)).map(({ movie, state }) => [films.findIndex(({ id }) => id === movie.id), state.rating]));
+    const as = (id: string) => ({ id, role: 'member' as const });
+    const rated = (...rows: [number, number][]) => [{
+      name: 'ratings-movies.json', text: JSON.stringify(rows.map(([film, rating]) => ({ rating, movie: trakt(film) }))),
+    }];
+
+    // Alpha is new, Beta is already here with a rating, Gamma without one.
+    await updateFilmState(owner, films[1].id, { watched: true, rating: 4 });
+    await updateFilmState(owner, films[2].id, { watched: true });
+    expect(await seenBy(null)).toEqual({ 1: 4, 2: null });
+    const file = rated([0, 8], [1, 10], [2, 6]);
+    await bring(4, file);
+    expect(await seenBy(as(owner))).toEqual({ 0: 8, 1: 4, 2: 6 });
+    expect(await seenBy(as(follower))).toEqual({ 1: 4 });
+    expect(await seenBy(null)).toEqual({ 1: 4 });
+    const counted = await db.select({ id: userMovieState.movieId }).from(userMovieState)
+      .where(and(eq(userMovieState.userId, owner), notOnlyPrivate(sql`${userMovieState}`)));
+    expect(counted).toEqual([{ id: films[1].id }]);
+
+    // Rating it here later does not announce it.
+    await updateFilmState(owner, films[0].id, { rating: 9 });
+    expect(await db.select().from(activityEvents)
+      .where(and(eq(activityEvents.actorId, owner), eq(activityEvents.movieId, films[0].id)))).toEqual([]);
+
+    // The same file again with another choice moves the films it limited.
+    await bring(4, file, undefined, 'followers');
+    expect(await seenBy(as(follower))).toEqual({ 0: 9, 1: 4, 2: 6 });
+    expect(await seenBy(null)).toEqual({ 1: 4 });
+
+    // A public viewing shows the film, with that viewing's rating only.
+    await logFilm({ userId: owner, movieId: films[0].id, watchedDate: '2024-01-01', rating: 7, liked: false, reviewText: null, containsSpoilers: false, visibility: 'public', tags: [] });
+    expect(await seenBy(null)).toEqual({ 0: 7, 1: 4 });
+    await bring(4, file, undefined, 'public');
+    expect(await seenBy(null)).toEqual({ 0: 7, 1: 4, 2: 6 });
+
+    // Once open, a file that adds nothing does not close it again.
+    await bring(4, file, undefined, 'private');
+    expect(await seenBy(null)).toEqual({ 0: 7, 1: 4, 2: 6 });
+
+    // Clearing a film away clears its limit too.
+    await updateFilmState(owner, films[2].id, { watched: false, rating: null });
+    await bring(4, rated([2, 6]), undefined, 'private');
+    expect((await state(4, 2)).visibility).toBe('private');
+    await updateFilmState(owner, films[2].id, { watched: false, rating: null });
+    await updateFilmState(owner, films[2].id, { watched: true, rating: 5 });
+    expect(await seenBy(null)).toEqual({ 0: 7, 1: 4, 2: 5 });
   });
 
   it('does not log one viewing twice when it comes from two services', async () => {

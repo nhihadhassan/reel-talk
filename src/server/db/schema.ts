@@ -475,6 +475,11 @@ export const userMovieState = nitrate.table(
     watchlistedAt: timestamp('watchlisted_at', { withTimezone: true }),
     /** Private context for a watchlist save, e.g. "Rachel recommended this". Never shown to anyone else. */
     note: text('note'),
+    /**
+     * Who may see this record when no diary entry says so. Null means anyone who can
+     * open the profile. Set by imports, whose ratings often come without a date.
+     */
+    visibility: text('visibility').$type<'followers' | 'private'>(),
 
     logCount: integer('log_count').notNull().default(0),
     lastWatchedDate: date('last_watched_date'),

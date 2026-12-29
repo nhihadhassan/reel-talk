@@ -22,8 +22,8 @@ fetched and then hidden — it never leaves Postgres.
 protect an API route someone adds later. The integration suite asserts this from
 the perspective of a stranger, a follower and a blocked user.
 
-A film record (`user_movie_state`) has no visibility of its own, so other
-people's records are read through `shownFilms` in `src/server/shown-films.ts`,
+A film record (`user_movie_state`) follows its diary entries, or the limit set
+when it was imported, so other people's records are read through `shownFilms` in `src/server/shown-films.ts`,
 never from the table.
 
 ### 2. One write path per concept
@@ -471,8 +471,9 @@ of leaning on `VERCEL_PROJECT_PRODUCTION_URL`, which only exists inside Vercel.
 | 28 Dec 2026 | Reminders on phones; migration `0021` |
 | 28 Dec 2026 | Streaming services and the club filter; migration `0022` |
 | 28 Dec 2026 | Imports from IMDb, Trakt, Simkl and TV Time, read in the browser |
-| Pending | Detailed statistics, limited to what the viewer may see. Films in a member's library get genres, length, the first eight cast and the main crew from the evening job or a button on their page, not the full credits, which would fill the shared database |
-| Pending | Films logged privately no longer show through ratings, likes, totals, suggestions, club counts or public links |
+| 29 Dec 2026 | Detailed statistics, limited to what the viewer may see. Films in a member's library get genres, length, the first eight cast and the main crew from the evening job or a button on their page, not the full credits, which would fill the shared database |
+| 29 Dec 2026 | Films logged privately no longer show through ratings, likes, totals, suggestions, club counts or public links |
+| Pending | The privacy choice for an import also covers films and ratings without a date; migration `0023` |
 
 ---
 
