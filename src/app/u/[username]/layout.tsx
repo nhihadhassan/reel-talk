@@ -14,7 +14,7 @@ import { getCurrentUser } from '@/server/auth/session';
 import { loadUserByUsername } from '@/server/privacy';
 import { resolveProfilePageAccess } from '@/server/reported-access';
 import { countClubsFor } from '@/server/services/clubs';
-import { getFavoriteFilms } from '@/server/services/profile';
+import { countWatchedFilms, getFavoriteFilms } from '@/server/services/profile';
 
 import { ProfileTabs } from './profile-tabs';
 
@@ -53,9 +53,10 @@ export default async function ProfileLayout({
     );
   }
 
-  const [favorites, clubCount] = await Promise.all([
+  const [favorites, clubCount, filmCount] = await Promise.all([
     getFavoriteFilms(profile.id),
     countClubsFor(profile.id),
+    countWatchedFilms(profile.id, viewerRef),
   ]);
 
   return (
@@ -129,7 +130,7 @@ export default async function ProfileLayout({
               </div>
 
               <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-sm">
-                <Stat value={profile.filmCount} label="films" />
+                <Stat value={filmCount} label="films" />
                 <Link href={`/@${profile.username}/followers`} className="hover:text-ember">
                   <Stat value={profile.followerCount} label="followers" />
                 </Link>

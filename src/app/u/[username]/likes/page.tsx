@@ -20,7 +20,7 @@ export default async function ProfileLikesPage({
   const { profile, viewer, access } = await loadProfileContext(username);
 
   const [films, reviews] = await Promise.all([
-    getLikedFilms(profile.id, 36),
+    getLikedFilms(profile.id, viewer, 36),
     getLikedReviews(profile.id, viewer, 10),
   ]);
 

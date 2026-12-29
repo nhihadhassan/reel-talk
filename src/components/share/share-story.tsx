@@ -26,7 +26,7 @@ export function ShareStory({ createInput, imageUrl }: { createInput: CreateInput
     <div className="mt-5 rounded-lg border border-line p-4">
       <p className="eyebrow">Keep or share this story</p>
       <p className="mt-1 text-xs leading-relaxed text-muted">
-        Saving an image stays private. A public link is a separate, revocable snapshot and follows the source privacy rules.
+        Saving an image stays private. A public link is a separate, revocable snapshot. Both leave out films you logged as Followers only or Only me.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button

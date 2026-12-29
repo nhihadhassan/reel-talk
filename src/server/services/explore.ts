@@ -36,6 +36,7 @@ import {
   type ProviderMovieSummary,
 } from '@/server/movies/provider';
 import { viewableSql, type Viewer } from '@/server/privacy';
+import { shownFilms } from '@/server/shown-films';
 
 /** A rail entry: a canonical film plus, sometimes, the reason it is here. */
 export type RailFilm = FilmRef & { caption?: string; reason?: RecommendationReason };
@@ -193,20 +194,21 @@ export async function getFriendsAreWatching(userId: string, limit = 12): Promise
  * follow is the strongest recommendation in the product.
  */
 export async function getFriendsLoved(userId: string, limit = 12): Promise<RailFilm[]> {
+  const shown = shownFilms({ id: userId, role: 'member' });
   const rows = await db
     .select({
       movie: movies,
-      count: sql<number>`count(distinct ${userMovieState.userId})::int`,
+      count: sql<number>`count(distinct ${shown.userId})::int`,
       names: sql<string[]>`array_agg(distinct ${users.displayName})`,
     })
-    .from(userMovieState)
-    .innerJoin(movies, eq(movies.id, userMovieState.movieId))
-    .innerJoin(follows, eq(follows.followingId, userMovieState.userId))
-    .innerJoin(users, eq(users.id, userMovieState.userId))
+    .from(shown)
+    .innerJoin(movies, eq(movies.id, shown.movieId))
+    .innerJoin(follows, eq(follows.followingId, shown.userId))
+    .innerJoin(users, eq(users.id, shown.userId))
     .where(
       and(
         eq(follows.followerId, userId),
-        eq(userMovieState.liked, true),
+        eq(shown.liked, true),
         isNull(users.deletedAt),
         isNull(users.suspendedAt),
         // Not something they have already seen themselves.
@@ -217,7 +219,7 @@ export async function getFriendsLoved(userId: string, limit = 12): Promise<RailF
       ),
     )
     .groupBy(movies.id)
-    .orderBy(desc(sql`count(distinct ${userMovieState.userId})`), desc(movies.providerPopularity))
+    .orderBy(desc(sql`count(distinct ${shown.userId})`), desc(movies.providerPopularity))
     .limit(limit);
 
   return rows.map((row) => ({

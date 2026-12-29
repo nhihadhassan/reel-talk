@@ -38,6 +38,7 @@ import { primaryProvider, withProvider } from '@/server/movies/provider';
 import { canStream } from '@/lib/streaming';
 import { getAvailabilityForMovies } from '@/server/movies/watch-providers';
 import { assertCanInteractWith } from '@/server/privacy';
+import { shownFilms } from '@/server/shown-films';
 
 const PEOPLE_CANDIDATE_LIMIT = 100;
 const TASTE_CIRCLE_LIMIT = 5;
@@ -93,11 +94,12 @@ export async function getPeopleRecommendations(
   const candidateIds = candidates.map((candidate) => candidate.id);
   const allUserIds = [viewerId, ...candidateIds];
 
+  const shown = shownFilms({ id: viewerId, role: 'member' });
   const [ratings, favourites, memberships, mutualRows] = await Promise.all([
     db
-      .select({ userId: userMovieState.userId, movieId: userMovieState.movieId, rating: userMovieState.rating })
-      .from(userMovieState)
-      .where(and(inArray(userMovieState.userId, allUserIds), sql`${userMovieState.rating} is not null`)),
+      .select({ userId: shown.userId, movieId: shown.movieId, rating: shown.rating })
+      .from(shown)
+      .where(and(inArray(shown.userId, allUserIds), sql`${shown.rating} is not null`)),
     db
       .select({ userId: favoriteFilms.userId, movieId: favoriteFilms.movieId, title: movies.title })
       .from(favoriteFilms)
@@ -249,23 +251,24 @@ export async function getMovieRecommendationContext(
 ): Promise<Map<string, RecommendationReason[]>> {
   const ids = [...new Set(movieIds)].slice(0, 120);
   if (!ids.length) return new Map();
+  const shown = shownFilms({ id: userId, role: 'member' });
   const [loved, watched, clubInterest, ownWatchlist] = await Promise.all([
     db
       .select({
-        movieId: userMovieState.movieId,
+        movieId: shown.movieId,
         names: sql<string[]>`array_agg(distinct ${users.displayName})`,
       })
-      .from(userMovieState)
-      .innerJoin(follows, and(eq(follows.followingId, userMovieState.userId), eq(follows.followerId, userId)))
-      .innerJoin(users, eq(users.id, userMovieState.userId))
+      .from(shown)
+      .innerJoin(follows, and(eq(follows.followingId, shown.userId), eq(follows.followerId, userId)))
+      .innerJoin(users, eq(users.id, shown.userId))
       .where(and(
-        inArray(userMovieState.movieId, ids),
-        eq(userMovieState.liked, true),
+        inArray(shown.movieId, ids),
+        eq(shown.liked, true),
         sql`${users.profileVisibility} <> 'private'`,
         isNull(users.deletedAt),
         isNull(users.suspendedAt),
       ))
-      .groupBy(userMovieState.movieId),
+      .groupBy(shown.movieId),
     db
       .select({
         movieId: diaryEntries.movieId,

@@ -21,7 +21,7 @@ export default async function TastePage({ params }: { params: Promise<{ left: st
   const viewer = current ? { id: current.id, role: current.role } : null;
   const [leftAccess, rightAccess] = await Promise.all([resolveProfileAccess(left, viewer), resolveProfileAccess(right, viewer)]);
   if (!leftAccess.canView || !rightAccess.canView) notFound();
-  const comparison = await getTasteComparison(leftId, rightId);
+  const comparison = await getTasteComparison(leftId, rightId, viewer);
   const canShare = current?.id === leftId && left.profileVisibility === 'public' && right.profileVisibility === 'public';
 
   return (

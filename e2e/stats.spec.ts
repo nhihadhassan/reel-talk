@@ -46,6 +46,13 @@ test('statistics cover an imported history and keep private viewings private', a
   await expect(seen.locator('dl > div').filter({ hasText: /^Films/ }).getByRole('definition')).toHaveText('1');
   await expect(seen.getByText('The Lantern Harbour')).toHaveCount(0);
   await expect(seen.getByText(/missing genres/)).toHaveCount(0);
+  for (const path of ['', '/films', '/films?sort=rating']) {
+    await visitor.goto(`/@${member.username}${path}`);
+    await expect(seen.getByRole('link', { name: /Paper Weather/ }).first()).toBeVisible();
+    await expect(seen.getByRole('link', { name: /The Lantern Harbour|Copper Orchard/ })).toHaveCount(0);
+  }
+  await page.goto(`/@${member.username}/films`);
+  await expect(main.getByRole('link', { name: /The Lantern Harbour/ }).first()).toBeVisible();
   const overflow = await visitor.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });

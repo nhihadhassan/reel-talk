@@ -62,7 +62,7 @@ async function profilesArePublicAndUnblocked(leftId: string, rightId: string): P
 }
 
 export async function createPersonalRecapShare(ownerUserId: string, year: number) {
-  const recap = sanitizeRecap(await getPersonalRecap(ownerUserId, year));
+  const recap = sanitizeRecap(await getPersonalRecap(ownerUserId, year, null));
   const snapshot: ShareSnapshot = {
     version: 1,
     kind: 'personal_recap',
@@ -119,7 +119,7 @@ export async function createTasteComparisonShare(ownerUserId: string, otherUserI
   if (!(await profilesArePublicAndUnblocked(ownerUserId, otherUserId))) {
     throw new ValidationError('Both profiles must be public and unblocked to share this comparison.');
   }
-  const comparison = sanitizeComparison(await getTasteComparison(ownerUserId, otherUserId));
+  const comparison = sanitizeComparison(await getTasteComparison(ownerUserId, otherUserId, null));
   const snapshot: ShareSnapshot = {
     version: 1,
     kind: 'taste_comparison',

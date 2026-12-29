@@ -60,8 +60,8 @@ export default async function ProfileOverviewPage({ params }: Params) {
   const { profile, viewer, access } = await loadProfileContext(username);
 
   const [stats, recentFilms, diary, activity, reviews, lists, pins] = await Promise.all([
-    getProfileStats(profile.id),
-    getWatchedFilms(profile.id, { limit: 12 }),
+    getProfileStats(profile.id, viewer),
+    getWatchedFilms(profile.id, viewer, { limit: 12 }),
     getDiary(profile.id, viewer, { limit: 3 }),
     getUserActivity(profile.id, viewer, 6),
     getUserReviews(profile.id, viewer, { limit: 2 }),
