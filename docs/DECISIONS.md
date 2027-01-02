@@ -137,8 +137,16 @@ silently discarded.
 repeated TMDB failures and serves the local catalogue, with the UI saying so.
 
 **Avatars and club art live in Postgres** as `bytea`, downscaled client-side to
-512px and served immutably from `/media/[id]`. Zero object-storage setup for an
-MVP; revisit if the table grows.
+512px and served immutably from `/media/[id]`. Measured in January 2027 they
+took under 1 MB of a 141 MB database, so they stay. The daily job deletes a
+picture once it is a week old and no profile, club, discussion post or report
+uses it.
+
+**Cast and crew are kept only for films members use.** They were half the
+database. The daily job clears them for a film in nobody's library, diary, lists
+or clubs a week after they were fetched, and a member opening the film fetches
+them again. Signed-out visitors see them straight from TMDB, as for any film not
+opened yet.
 
 **Brand naming is one constant.** `src/lib/brand.ts` is the only place the
 product's name appears. Internal identifiers deliberately do not use it. The
@@ -473,7 +481,8 @@ of leaning on `VERCEL_PROJECT_PRODUCTION_URL`, which only exists inside Vercel.
 | 28 Dec 2026 | Imports from IMDb, Trakt, Simkl and TV Time, read in the browser |
 | 29 Dec 2026 | Detailed statistics, limited to what the viewer may see. Films in a member's library get genres, length, the first eight cast and the main crew from the evening job or a button on their page, not the full credits, which would fill the shared database |
 | 29 Dec 2026 | Films logged privately no longer show through ratings, likes, totals, suggestions, club counts or public links |
-| Pending | The privacy choice for an import also covers films and ratings without a date; migration `0023` |
+| 2 Jan 2027 | The privacy choice for an import also covers films and ratings without a date; migration `0023` |
+| Pending | The daily job deletes unused pictures and the cast and crew of unused films |
 
 ---
 

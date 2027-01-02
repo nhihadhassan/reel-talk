@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { pruneExpiredSessions } from '@/server/auth/session';
 import { refuseCron } from '@/server/cron';
 import { flushEmailQueue } from '@/server/email/queue';
+import { prunePictures } from '@/server/media-cleanup';
 import { CATALOGUE_LIMITS, pruneCatalogue } from '@/server/movies/cleanup';
 import { FILM_REFRESH, refreshOldFilms } from '@/server/movies/refresh';
 import { pruneRateLimits } from '@/server/rate-limit';
@@ -26,7 +27,7 @@ const REFRESH_ENDS_MS = 50_000;
  * safe to call repeatedly. The stored hour remains reserved for an hourly
  * schedule on Vercel Pro. This job also drains the outbox, the retry path
  * for anything a previous run could not deliver, and prunes expired operational
- * records so housekeeping does not depend on user traffic. Catalogue cleanup
+ * records so housekeeping does not depend on user traffic. Picture and catalogue cleanup
  * and film refreshes run last and cannot fail the job: rounds and emails matter
  * more.
  */
@@ -42,6 +43,10 @@ export async function GET(request: Request) {
     const push = await flushPushQueue();
     const mail = await flushEmailQueue(60);
     await Promise.all([pruneExpiredSessions(), pruneRateLimits(), pruneDevices()]);
+    const pictures = await prunePictures().catch((error) => {
+      console.error('[cron] picture cleanup failed', error);
+      return null;
+    });
     const budgetMs = Math.min(
       CATALOGUE_LIMITS.budgetMs,
       CLEANUP_ENDS_MS - (Date.now() - started),
@@ -66,6 +71,7 @@ export async function GET(request: Request) {
       push,
       email: mail,
       housekeeping: true,
+      pictures,
       catalogue,
       refresh,
       ms: Date.now() - started,
