@@ -139,6 +139,8 @@ export type FilmStateChange = {
   liked?: boolean;
   rating?: number | null;
   inWatchlist?: boolean;
+  /** Who may see what an import brings in. Leave out for anything the member does here. */
+  importedFor?: Visibility;
 };
 
 /**
@@ -195,6 +197,9 @@ export async function updateFilmState(
       await bumpMovieCounter(tx, movieId, 'watchlistCount', change.inWatchlist ? 1 : -1);
     }
 
+    const limit = recordLimit(before, patch, change.importedFor);
+    if (limit !== undefined) patch.visibility = limit;
+
     const [after] = await tx
       .update(userMovieState)
       .set(patch)
@@ -202,7 +207,7 @@ export async function updateFilmState(
       .returning();
 
     const visibility =
-      options.emitActivity === false ? 'private' : await announceTo(tx, userId, movieId, options.visibility ?? 'public');
+      options.emitActivity === false ? 'private' : await announceTo(tx, before, options.visibility ?? 'public');
     if (visibility !== 'private') {
       const events: (typeof activityEvents.$inferInsert)[] = [];
       if (patch.rating !== undefined && patch.rating !== null) {
@@ -224,17 +229,41 @@ export async function updateFilmState(
 }
 
 /**
+ * The record's own limit after a change, or undefined to leave it.
+ *
+ * A film new to the library, or one an earlier import already limited, follows
+ * the choice made for this import. One that is open to everybody stays that way
+ * unless the file adds something to it, which must not reach more people than
+ * the member picked. Clearing a film away clears its limit.
+ */
+function recordLimit(
+  before: UserMovieState,
+  patch: Partial<UserMovieState>,
+  importedFor: Visibility | undefined,
+): UserMovieState['visibility'] | undefined {
+  const known = (record: Pick<UserMovieState, 'watched' | 'liked' | 'rating'>) =>
+    record.watched || record.liked || record.rating !== null;
+  if (!importedFor) return before.visibility && !known({ ...before, ...patch }) ? null : undefined;
+
+  const limit = importedFor === 'public' ? null : importedFor;
+  if (!known(before) || before.visibility) return limit;
+  const adds = patch.watched || patch.liked || typeof patch.rating === 'number';
+  return adds && limit ? limit : undefined;
+}
+
+/**
  * Who may hear about a new rating or like. Never more people than may see the
  * member's diary entries for the film, deleted ones included.
  */
-async function announceTo(tx: DbOrTx, userId: string, movieId: string, wanted: Visibility): Promise<Visibility> {
+async function announceTo(tx: DbOrTx, record: UserMovieState, wanted: Visibility): Promise<Visibility> {
   const entries = await tx
     .selectDistinct({ visibility: diaryEntries.visibility })
     .from(diaryEntries)
-    .where(and(eq(diaryEntries.userId, userId), eq(diaryEntries.movieId, movieId)));
-  if (!entries.length) return wanted;
+    .where(and(eq(diaryEntries.userId, record.userId), eq(diaryEntries.movieId, record.movieId)));
   const order: Visibility[] = ['private', 'followers', 'public'];
-  const widest = Math.max(...entries.map((entry) => order.indexOf(entry.visibility)));
+  // Entries decide when there are any, as they do for what other people see.
+  const audiences: Visibility[] = entries.length ? entries.map((entry) => entry.visibility) : [record.visibility ?? 'public'];
+  const widest = Math.max(...audiences.map((audience) => order.indexOf(audience)));
   return order[Math.min(widest, order.indexOf(wanted))];
 }
 

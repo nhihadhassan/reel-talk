@@ -96,6 +96,7 @@ function stateRows(userId: string) {
     liked: userMovieState.liked, likedAt: userMovieState.likedAt, rating: userMovieState.rating,
     ratedAt: userMovieState.ratedAt, inWatchlist: userMovieState.inWatchlist,
     watchlistedAt: userMovieState.watchlistedAt, watchlistNote: userMovieState.note,
+    visibility: userMovieState.visibility,
     movie: { id: movies.id, provider: movies.provider, providerId: movies.providerId, imdbId: movies.imdbId,
       title: movies.title, year: movies.year, runtime: movies.runtime },
   }).from(userMovieState).innerJoin(movies, eq(movies.id, userMovieState.movieId))

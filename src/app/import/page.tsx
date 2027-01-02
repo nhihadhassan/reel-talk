@@ -104,7 +104,7 @@ const STEPS: [string, string][] = [
   ],
   [
     'Confirm, and it lands',
-    'Your diary, ratings and lists appear on your profile. Nothing you already logged here is overwritten.',
+    'You choose who can see your films, ratings and reviews. Nothing you already logged here is overwritten.',
   ],
 ];
 
