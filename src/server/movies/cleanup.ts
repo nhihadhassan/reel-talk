@@ -1,9 +1,10 @@
 import 'server-only';
 
-import { and, eq, inArray, is, lt, notExists, sql, type SQL } from 'drizzle-orm';
-import { getTableConfig, PgTable, type PgColumn } from 'drizzle-orm/pg-core';
+import { and, eq, exists, inArray, lt, notExists, sql, type SQL } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
 
-import { db, schema, type Tx } from '@/server/db';
+import { db, type Tx } from '@/server/db';
+import { referencesTo } from '@/server/db/references';
 import {
   credits,
   movieGenres,
@@ -13,6 +14,8 @@ import {
   providerCache,
   recommendationFeedback,
 } from '@/server/db/schema';
+
+import { staleDetails } from './catalog';
 
 /**
  * Keeps the film catalogue from growing without limit.
@@ -35,6 +38,8 @@ export const CATALOGUE_LIMITS = {
    * the page open. Must stay longer than `SEEN_INTERVAL_MS` in catalog.ts.
    */
   minIdleDays: 1,
+  /** An unused film keeps its cast and crew this long after they were fetched. */
+  creditDays: 7,
   /** Batches grow or shrink from `batchSize` to take about `batchTargetMs`. */
   batchSize: 1_000,
   maxBatchSize: 20_000,
@@ -44,22 +49,6 @@ export const CATALOGUE_LIMITS = {
 };
 
 type Limits = typeof CATALOGUE_LIMITS;
-
-/**
- * Every column with a foreign key to `movies`, except the film's own credits
- * and genres. Read from the schema so that a table added later protects its
- * films without anybody having to remember this file.
- */
-export function filmReferenceColumns(): PgColumn[] {
-  const own = new Set<PgTable>([credits, movieGenres]);
-  return Object.values(schema).flatMap((table) => {
-    if (!is(table, PgTable) || own.has(table)) return [];
-    return getTableConfig(table).foreignKeys.flatMap((key) => {
-      const { columns, foreignTable } = key.reference();
-      return foreignTable === (movies as PgTable) ? columns : [];
-    });
-  });
-}
 
 function notReferenced(tx: Tx, column: PgColumn, id: PgColumn): SQL {
   return notExists(tx.select({ one: sql`1` }).from(column.table).where(eq(column, id)));
@@ -82,7 +71,7 @@ function noFeedback(tx: Tx, type: 'movie' | 'person', id: PgColumn): SQL {
 
 function unusedFilm(tx: Tx): SQL {
   return and(
-    ...filmReferenceColumns().map((column) => notReferenced(tx, column, movies.id)),
+    ...referencesTo(movies, [credits, movieGenres]).map((column) => notReferenced(tx, column, movies.id)),
     noFeedback(tx, 'movie', movies.id),
   )!;
 }
@@ -145,6 +134,46 @@ async function deleteFilms(
   });
 }
 
+/**
+ * Clears the cast and crew of films no member has done anything with. They take
+ * most of the space in the catalogue, and come back when a member opens the
+ * film. Goes by when they were fetched, not when the film was last shown, which
+ * search engines keep recent.
+ */
+async function trimCredits(
+  days: number,
+  limit: number,
+  deadline: number,
+): Promise<{ found: number; removed: number }> {
+  return db.transaction(async (tx) => {
+    await limitStatement(tx, deadline);
+    const fetchedAt = sql`coalesce(${movies.detailsFetchedAt}, ${movies.createdAt})`;
+    const due = and(
+      sql`${fetchedAt} < ${daysAgo(days).toISOString()}::timestamptz`,
+      exists(tx.select({ one: sql`1` }).from(credits).where(eq(credits.movieId, movies.id))),
+      unusedFilm(tx),
+    );
+    const locked = await tx
+      .select({ id: movies.id })
+      .from(movies)
+      .where(due)
+      .limit(limit)
+      .for('update', { skipLocked: true });
+    if (!locked.length) return { found: 0, removed: 0 };
+
+    // The older of the two dates: never make our copy look newer than it is.
+    const trimmed = await tx
+      .update(movies)
+      .set({ detailsFetchedAt: sql`least(${fetchedAt}, ${staleDetails().toISOString()}::timestamptz)` })
+      .where(and(inArray(movies.id, locked.map((row) => row.id)), due))
+      .returning({ id: movies.id });
+    if (trimmed.length) {
+      await tx.delete(credits).where(inArray(credits.movieId, trimmed.map((row) => row.id)));
+    }
+    return { found: locked.length, removed: trimmed.length };
+  });
+}
+
 async function deletePeople(
   limit: number,
   deadline: number,
@@ -185,6 +214,8 @@ async function countIdleFilms(idleSince: Date, deadline: number): Promise<number
 
 export type CatalogueCleanup = {
   films: number;
+  /** Films that lost their cast and crew but stay in the catalogue. */
+  trimmed: number;
   people: number;
   lookups: number;
   /** False when time ran out; the next daily run carries on. */
@@ -194,7 +225,7 @@ export type CatalogueCleanup = {
 export async function pruneCatalogue(overrides: Partial<Limits> = {}): Promise<CatalogueCleanup> {
   const limits = { ...CATALOGUE_LIMITS, ...overrides };
   const deadline = Date.now() + limits.budgetMs;
-  const result: CatalogueCleanup = { films: 0, people: 0, lookups: 0, finished: false };
+  const result: CatalogueCleanup = { films: 0, trimmed: 0, people: 0, lookups: 0, finished: false };
 
   const lookups = await db
     .delete(providerCache)
@@ -248,7 +279,17 @@ export async function pruneCatalogue(overrides: Partial<Limits> = {}): Promise<C
     excess -= removed;
   }
 
-  // 3. Cast and crew left with no films.
+  // 3. Cast and crew of films nobody uses.
+  size = limits.batchSize;
+  for (;;) {
+    if (Date.now() >= deadline) return result;
+    const limit = size;
+    const { found, removed } = await timed(() => trimCredits(limits.creditDays, limit, deadline));
+    result.trimmed += removed;
+    if (found < limit) break;
+  }
+
+  // 4. People left with no films.
   size = limits.batchSize;
   for (;;) {
     if (Date.now() >= deadline) return result;

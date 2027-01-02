@@ -387,7 +387,7 @@ function briefCredits(all: ProviderMovieDetail['credits']) {
 }
 
 /** Stale enough that a member's first visit to the film fetches all of it. */
-const staleDetails = () => new Date(Date.now() - DETAIL_TTL_MS);
+export const staleDetails = () => new Date(Date.now() - DETAIL_TTL_MS);
 
 /** Writes one film's full record: its own fields, genres and credits. */
 async function saveDetails(

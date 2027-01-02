@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   pruneExpiredSessions: vi.fn(),
   pruneRateLimits: vi.fn(),
   pruneCatalogue: vi.fn(),
+  prunePictures: vi.fn(),
   refreshOldFilms: vi.fn(),
   fillLibraryDetails: vi.fn(),
   dispatchDeadlineReminders: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock('@/server/email/queue', () => ({
 vi.mock('@/server/rate-limit', () => ({
   pruneRateLimits: mocks.pruneRateLimits,
 }));
+vi.mock('@/server/media-cleanup', () => ({ prunePictures: mocks.prunePictures }));
 vi.mock('@/server/movies/cleanup', () => ({
   CATALOGUE_LIMITS: { budgetMs: 25_000 },
   pruneCatalogue: mocks.pruneCatalogue,
@@ -61,7 +63,8 @@ describe('weekly picks cron', () => {
     mocks.flushPushQueue.mockResolvedValue({ sent: 5, failed: 0, removed: 0 });
     mocks.pruneExpiredSessions.mockResolvedValue(undefined);
     mocks.pruneRateLimits.mockResolvedValue(undefined);
-    mocks.pruneCatalogue.mockResolvedValue({ films: 4, people: 9, lookups: 1, finished: true });
+    mocks.prunePictures.mockResolvedValue(2);
+    mocks.pruneCatalogue.mockResolvedValue({ films: 4, trimmed: 6, people: 9, lookups: 1, finished: true });
     mocks.refreshOldFilms.mockResolvedValue({ refreshed: 7, failed: 0, finished: true });
   });
 
@@ -91,7 +94,8 @@ describe('weekly picks cron', () => {
       push: { sent: 5 },
       email: { sent: 3 },
       housekeeping: true,
-      catalogue: { films: 4, people: 9, lookups: 1, finished: true },
+      pictures: 2,
+      catalogue: { films: 4, trimmed: 6, people: 9, lookups: 1, finished: true },
       refresh: { refreshed: 7, failed: 0, finished: true },
     });
     expect(mocks.flushEmailQueue).toHaveBeenCalledWith(60);
@@ -116,8 +120,9 @@ describe('weekly picks cron', () => {
     now.mockRestore();
   });
 
-  it('still succeeds when catalogue cleanup and film refreshes fail', async () => {
+  it('still succeeds when cleanups and film refreshes fail', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.prunePictures.mockRejectedValue(new Error('timeout'));
     mocks.pruneCatalogue.mockRejectedValue(new Error('timeout'));
     mocks.refreshOldFilms.mockRejectedValue(new Error('timeout'));
 
@@ -128,7 +133,7 @@ describe('weekly picks cron', () => {
     );
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({ ok: true, catalogue: null, refresh: null });
+    await expect(response.json()).resolves.toMatchObject({ ok: true, pictures: null, catalogue: null, refresh: null });
     log.mockRestore();
   });
 

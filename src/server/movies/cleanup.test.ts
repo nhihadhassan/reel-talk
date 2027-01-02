@@ -4,15 +4,21 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 
 import robots from '@/app/robots';
+import { referencesTo } from '@/server/db/references';
+import { credits, mediaAssets, movieGenres, movies } from '@/server/db/schema';
 
-import { CATALOGUE_LIMITS, filmReferenceColumns, nextBatchSize } from './cleanup';
+import { CATALOGUE_LIMITS, nextBatchSize } from './cleanup';
+
+const names = (columns: ReturnType<typeof referencesTo>) =>
+  columns.map((column) => `${getTableConfig(column.table).name}.${column.name}`).sort();
 
 describe('catalogue cleanup', () => {
+  it('protects pictures used by every table that points at one', () => {
+    expect(names(referencesTo(mediaAssets))).toEqual(['clubs.image_asset_id', 'users.avatar_asset_id']);
+  });
+
   it('protects films used by every table that points at one', () => {
-    const names = filmReferenceColumns().map(
-      (column) => `${getTableConfig(column.table).name}.${column.name}`,
-    );
-    expect(names.sort()).toEqual([
+    expect(names(referencesTo(movies, [credits, movieGenres]))).toEqual([
       'activity_events.movie_id',
       'club_queue_items.movie_id',
       'diary_entries.movie_id',
